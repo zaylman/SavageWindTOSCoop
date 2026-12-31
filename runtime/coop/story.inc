@@ -609,6 +609,10 @@ static void story_frame(Cpu *c) {
         if (!why && in_guest(ev) && text_at(LD64(ev + 0x68), bf, sizeof bf) && !strncmp(bf, "Demo006_", 8))
             why = "our Link is dead";
     }
+#ifdef COOP_TRIAL_HOOKS
+    // (downed or spectating in a Trial: no scene can start on him, and the others waited 10 s at each cleared room)
+    if (!why && trial_in_aocfield_now() && downed_is_down()) why = "our Link is down";
+#endif
     if (why) {
         castle_missed(e->flow, e->entry, why);  // (2026-11-14) a dead player catches up on the boss's death later
         story_in.pending = false;
