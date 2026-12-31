@@ -1943,21 +1943,19 @@ static void enemies_frame(Cpu *c) {
                 "left out %d\n", picked, foes, animals, picked - npc_first, npc_n, loaded_foes, unsent_foes);
         }
     }
-    // (n6) The host: the first COOP_ENEMY_MAX entries as above (the partner's packet with two players), then the
-    // loaded enemies that did not fit, nearest first, then unloaded hurt ones (coop_net picks each guest's 16 from
-    // these when more than one guest shares the world).
-    if (coop_net_is_host()) {
-        for (int j = 0; j < n && picked < COOP_ENEMY_LOCAL_MAX; j++)
-            if (!sent[order[j]]) {
-                enemy_entry(c, &enemies[order[j]], &out[picked++]);
-                sent[order[j]] = true;
-            }
-        for (int j = 0; j < enemy_count && picked < COOP_ENEMY_LOCAL_MAX; j++)
-            if (!enemies[j].actor && enemies[j].own && !sent[j]) {
-                enemy_entry(c, &enemies[j], &out[picked++]);
-                sent[j] = true;
-            }
-    }
+    // (n6) The first COOP_ENEMY_MAX entries as above, then the loaded enemies that did not fit, nearest first, then
+    // unloaded hurt ones: coop_net sends these in further packets (and picks each guest's first 16 from the whole list
+    // when more than one guest shares the world).
+    for (int j = 0; j < n && picked < COOP_ENEMY_LOCAL_MAX; j++)
+        if (!sent[order[j]]) {
+            enemy_entry(c, &enemies[order[j]], &out[picked++]);
+            sent[order[j]] = true;
+        }
+    for (int j = 0; j < enemy_count && picked < COOP_ENEMY_LOCAL_MAX; j++)
+        if (!enemies[j].actor && enemies[j].own && !sent[j]) {
+            enemy_entry(c, &enemies[j], &out[picked++]);
+            sent[j] = true;
+        }
     coop_net_set_enemies(out, picked);
     // For the job threads (enemy_thawed): the actors of the copies that follow the host now.
     int f = 0;

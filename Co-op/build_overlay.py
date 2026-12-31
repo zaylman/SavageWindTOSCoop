@@ -64,7 +64,7 @@ NUP = None  # NupArchive when building straight from a .nup container (Savage Wi
 # (2026-11-21) x2 still crashed the same way 3 times in the 11-20 evening play (avatar/armor/horse puppet created right
 # after a shrine load: AS node allocation from the actor's heap returned null): x3, and the horse puppets get it too.
 HEAP_SCALE = float(os.environ.get('COOP_HEAP_SCALE', '3'))
-OVERLAY_VERSION = '2026-12-30-trial-mp'  # written to coop_overlay_version.txt; play_coop.ps1 expects the same text
+OVERLAY_VERSION = '2026-12-30-trial-rerun'  # written to coop_overlay_version.txt; play_coop.ps1 expects the same text
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'local', 'overlay')
 
 
@@ -4264,6 +4264,25 @@ def main():
     with open(os.path.join(OUT, 'coop_trial_floors.txt'), 'w') as f:
         f.write('\n'.join(trial_floors) + '\n')
     print(f'trial floors: {len(trial_floors)}')
+    # (TRIAL) The Trial rooms' placed objects, "<actor>_<HashId>": their saved flags (AocField_<this>: killed, taken,
+    # opened) are cleared by runtime/coop/trial.inc when a run starts again.
+    trial_objs = set()
+    try:
+        for col in 'ABCDEFGHIJ':
+            for row in range(1, 9):
+                for kind in ('Static', 'Dynamic'):
+                    sec = f'{col}-{row}'
+                    unit = aoc_game_file('Map', 'AocField', sec, f'{sec}_{kind}.smubin')
+                    if not unit:
+                        continue
+                    mu = oead.byml.from_binary(oead.yaz0.decompress(open(unit, 'rb').read()))
+                    for o in mu.get('Objs', []):
+                        trial_objs.add(f'{o["UnitConfigName"]}_{int(o["HashId"])}')
+    except (KeyError, ValueError, TypeError, RuntimeError, OSError, AttributeError) as ex:
+        print(f'trial flags: not read ({ex})')
+    with open(os.path.join(OUT, 'coop_trial_flags.txt'), 'w') as f:
+        f.write('\n'.join(sorted(trial_objs)) + '\n')
+    print(f'trial flags: {len(trial_objs)}')
     # Carried props (protocol 21: remote bombs, barrels, pots, rocks carried overhead)
     carried_props = [
         ('Dm_CoopW_RemoteBomb', ('Item_RemoteBomb', 'Item_RemoteBomb')),

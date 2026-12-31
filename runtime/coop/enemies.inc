@@ -114,7 +114,7 @@ static void list_actors(Cpu *c) {
 // 16 different enemies in a session, no new enemy was shared at all. Now: 256, the packet carries the 16 most
 // useful (enemies_frame), and a full table forgets the longest-unseen untouched enemy.
 #define ENEMY_TABLE 256
-#define FOLLOW_MAX 32
+#define FOLLOW_MAX COOP_ENEMY_LOCAL_MAX
 static volatile uint64_t follow_actor[FOLLOW_MAX];  // guest: copies following the host (read by job threads)
 // (ENEMYLOOK, for enemy_look_job on the job threads; rebuilt with follow_actor each frame) the following copies whose
 // look-at we solve: actor, its vtable and look-at object as recorded when it began to follow, whether a request is on.

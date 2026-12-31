@@ -340,6 +340,11 @@ static void trial_strip_pouch(Cpu *c) {
     int removed_items = 0;
     for (int i = 0; i < n; i++) {
         if (!trial_item_should_strip(cur[i].name) || cur[i].count <= 0) continue;
+        if (armor_slot(cur[i].name) >= 0 && armor_entry(armor_slot(cur[i].name), cur[i].name, true) &&
+            armor_lose_worn(c, cur[i].name, plat_now_ns())) {  // (the plain removal below skips worn pieces)
+            removed_items++;
+            continue;
+        }
         int32_t took = sinv_pouch_remove(c, cur[i].name, cur[i].count);
         if (took > 0) removed_items += (int)took;
     }
@@ -349,14 +354,43 @@ static void trial_strip_pouch(Cpu *c) {
     LOG("[coop] trial: pouch stripped (%d items, %d dishes removed)\n", removed_items, removed_dishes);
 }
 
-static void trial_prepare_player(Cpu *c, int course, bool fair_stats) {
+// A run that starts again (team wipe, or the host picks a Trial again) needs its rooms as new. The game itself gets that
+// by loading the save from before the Trial; here the flags of what was killed, taken and opened stayed on, and the
+// shared damage totals killed the enemies again as they appeared. The names are the overlay's coop_trial_flags.txt.
+// late: we join a run under way, so the others' damage in its room still counts (their dead enemies stay dead for us).
+static void trial_rooms_as_new(Cpu *c, bool late) {
+    const char *dir = getenv("SAVAGEWIND_ROMFS_OVERLAY");
+    char path[600], line[96], flag[112];
+    snprintf(path, sizeof path, "%s/coop_trial_flags.txt", dir ? dir : "");
+    FILE *f = dir && *dir ? fopen(path, "r") : NULL;
+    uint64_t tp = gone_tp_now();
+    int cleared = 0;
+    while (f && tp && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (!line[0]) continue;
+        snprintf(flag, sizeof flag, "AocField_%s", line);
+        uint64_t fl = gone_flag(tp, crc_of(flag));
+        if (fl && (LD8(fl + 0xb) & 1) && gdt_set_bool(c, flag, false)) cleared++;
+    }
+    if (f) fclose(f);
+    if (!late) coop_net_damage_forget();
+    for (int i = 0; !late && i < enemy_count; i++) {
+        struct Enemy *e = &enemies[i];
+        e->own_base = e->own, e->remote_base = 0, e->applied_remote = 0, e->hitfx_remote = 0;
+    }
+    LOG("[coop] trial: rooms as new (%d flags cleared%s)\n", cleared,
+        f ? "" : "; no coop_trial_flags.txt: run setup_coop.sh, or rooms stay cleared on a second run");
+}
+
+static void trial_prepare_player(Cpu *c, int course, bool fair_stats, bool late) {
+    trial_rooms_as_new(c, late);
     // Ensure Trial course & floor GDT vars
-    gdt_set_s32(c, "100enemy_CurrentCourse", course);
+    gdt_set_s32(c, "100enemy_CurrentCourse", course - 1);  // (the game counts the courses 0..2)
     gdt_set_s32(c, "100enemy_Now_Floor_Number", 1);
     gdt_set_bool(c, "100enemy_Finish", false);
     if (fair_stats) {
         static const char *const essentials[] = {
-            "IsGet_PlayerStole2", "IsGet_Item_Conductor", "IsGet_Obj_DRStone_Get",
+            "IsGet_Item_Conductor", "IsGet_Obj_DRStone_Get",
             "IsGet_RemoteBomb", "IsGet_RemoteBomb2", "IsGet_Magnetglove",
             "IsGet_StopTimer", "IsGet_IceMaker",
         };
@@ -364,7 +398,7 @@ static void trial_prepare_player(Cpu *c, int course, bool fair_stats) {
             gdt_set_bool(c, essentials[i], true);
         int32_t max_h = 0;
         if (gdt_get_s32("MaxHartValue", &max_h) && max_h < TRIAL_FAIR_HEARTS) {
-            gdt_set_s32(c, "MaxHartValue", TRIAL_FAIR_HEARTS);
+            sinv_apply_hearts(c, TRIAL_FAIR_HEARTS);  // (also the live maximum, else A_SET_LIFE stops at the old one)
             max_h = TRIAL_FAIR_HEARTS;
         }
         uint64_t pinfo = player_info_ptr();
@@ -372,11 +406,7 @@ static void trial_prepare_player(Cpu *c, int course, bool fair_stats) {
             int heal = max_h >= 12 ? max_h : TRIAL_FAIR_HEARTS;
             dn_call(c, A_SET_LIFE, pinfo, (uint64_t)heal, 0);
             float smax = LDF32(pinfo + HUD_PI_STAMINA_MAX);
-            if (isfinite(smax) && smax < 2000.0f) {
-                float two = 2000.0f;
-                memcpy((void *)(uintptr_t)(pinfo + HUD_PI_STAMINA_MAX), &two, 4);
-                memcpy((void *)(uintptr_t)(pinfo + HUD_PI_STAMINA), &two, 4);
-            }
+            if (isfinite(smax) && smax < 2000.0f) sinv_apply_stamina(c, 2000);  // (flags too: the warp reads them back)
         }
     } else {
         uint64_t pinfo = player_info_ptr();
@@ -387,33 +417,24 @@ static void trial_prepare_player(Cpu *c, int course, bool fair_stats) {
     trial_strip_pouch(c);
 }
 
-// Revive Link immediately if currently downed or spectating so a warp executes cleanly.
-static void trial_force_revive_for_warp(Cpu *c, int want_life) {
-    uint64_t mgr = dn_mgr(), pinfo = player_info_ptr();
-    if (mgr) ST8(mgr + 0x1d12b, 0);
-    if (dn.phase == DN_DOWN || dn.phase == DN_SPECTATE || dn.phase == DN_DEAD) {
-        dn_clear_anchor();
-        if (pinfo) {
-            int32_t max_h = 0;
-            int life = want_life;
-            if (life <= 0) life = REVIVE_LIFE;
-            if (gdt_get_s32("MaxHartValue", &max_h) && max_h >= 12 && life > max_h) life = max_h;
-            dn_call(c, A_SET_LIFE, pinfo, (uint64_t)life, 0);
-        }
-        dn.phase = DN_ALIVE;
-        dn.standup_pending = false;
-        dn.revived = false;
-        dn.die_pending_ns = 0;
-        dn_send(COOP_REVIVE_EV_UP, 0, 0);
-        trial_on_downed_change(COOP_TRIAL_PLAYER_ALIVE);
+// A downed or spectating Link has to leave the game's PlayerDead state before a warp: with only his life restored the
+// game went on to its Game Over (Demo006_0) and the warp was lost. Gets him up as a teammate's revive does; true once
+// he is up (the caller keeps its warp pending and asks again next frame until then).
+static bool trial_ready_to_warp(Cpu *c) {
+    if (dn.phase == DN_ALIVE) return true;
+    if (dn.phase == DN_DOWN || dn.phase == DN_SPECTATE) {
+        uint64_t pa = dn_pa(), mgr = dn_mgr();
+        if (pa && mgr) dn_stand_up(c, pa, mgr);
     }
+    return false;
 }
 
-static bool trial_exec_warp(Cpu *c, const char *sec, const char *pos_name, int course, int floor_num, bool revive_full) {
+static bool trial_exec_warp(Cpu *c, const char *sec, const char *pos_name, int course, int floor_num) {
     if (!sec || !sec[0] || !pos_name || !pos_name[0]) return false;
-    trial_force_revive_for_warp(c, revive_full ? 120 : REVIVE_LIFE);
-    if (course >= 1 && course <= 3) gdt_set_s32(c, "100enemy_CurrentCourse", course);
+    if (course >= 1 && course <= 3) gdt_set_s32(c, "100enemy_CurrentCourse", course - 1);
     if (floor_num >= 1 && floor_num <= 60) gdt_set_s32(c, "100enemy_Now_Floor_Number", floor_num);
+    // Before the paraglider the game throws anyone off the Great Plateau out (Demo048_0), the Trial's rooms included
+    gdt_set_bool(c, "IsGet_PlayerStole2", true);
     char map[48];
     snprintf(map, sizeof map, "AocField/%s", sec);
     bool ok = tp_warp(c, map, pos_name);
@@ -779,17 +800,14 @@ static void trial_frame(Cpu *c) {
 
     // 4. Execute pending Trial quick-launch / wipe restart once game is out of loading/pause
     if (tr.pend_enter && local_in_world() && !local_paused() && !spawn_hold() && !coop_save_busy()) {
-        uint64_t mgr = dn_mgr();
-        if (mgr && (dn.phase == DN_DOWN || dn.phase == DN_SPECTATE)) ST8(mgr + 0x1d12b, 0);
-        if (!framepace_in_event() || dn.phase == DN_DOWN || dn.phase == DN_SPECTATE) {
+        if (trial_ready_to_warp(c) && !framepace_in_event()) {
             tr.pend_enter = false;
             tr.pend_warp = false;
             int course = tr.pend_course >= 1 && tr.pend_course <= 3 ? tr.pend_course : 1;
-            trial_force_revive_for_warp(c, 120);
-            trial_prepare_player(c, course, tr.pend_fair);
+            trial_prepare_player(c, course, tr.pend_fair, false);
             const char *sec = "A-1", *pos = "Entrance_1";
             trial_course_start_pos(course, &sec, &pos);
-            trial_exec_warp(c, sec, pos, course, 1, true);
+            trial_exec_warp(c, sec, pos, course, 1);
             for (int p = 0; p < COOP_MAX_PLAYERS; p++) tr.peers[p].state = COOP_TRIAL_PLAYER_ALIVE;
             tr.all_dead_since_ns = 0;
         }
@@ -797,17 +815,18 @@ static void trial_frame(Cpu *c) {
 
     // 5. Execute pending synced floor warp
     if (tr.pend_warp && now >= tr.pend_warp_after_ns && local_in_world() && !local_paused() && !spawn_hold() && !coop_save_busy()) {
-        bool can_warp = !framepace_in_event() || dn.phase == DN_DOWN || dn.phase == DN_SPECTATE;
-        if (can_warp) {
+        if (trial_ready_to_warp(c) && !framepace_in_event()) {
             tr.pend_warp = false;
-            trial_exec_warp(c, tr.pend_sec, tr.pend_pos, tr.pend_course, tr.pend_floor, false);
+            // From outside the Trial (joined late, or came back after a crash): the same start as everyone else had
+            if (!in_aoc) trial_prepare_player(c, tr.pend_course, trial_fair_stats_active(), true);
+            trial_exec_warp(c, tr.pend_sec, tr.pend_pos, tr.pend_course, tr.pend_floor);
         }
     }
 
     // 6. Active AocField monitoring: room detection, extra-enemy portal gate, synced floor advance, wipe check
     if (in_aoc && trial_mode_active()) {
         int32_t g_course = 0, g_floor = 0;
-        if (gdt_get_s32("100enemy_CurrentCourse", &g_course) && g_course >= 1 && g_course <= 3) tr.course = g_course;
+        if (gdt_get_s32("100enemy_CurrentCourse", &g_course) && g_course >= 0 && g_course <= 2) tr.course = g_course + 1;
         if (gdt_get_s32("100enemy_Now_Floor_Number", &g_floor) && g_floor >= 1 && g_floor <= 60) tr.floor_num = g_floor;
 
         // Track local alive/downed/spectate state

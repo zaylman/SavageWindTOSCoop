@@ -246,6 +246,10 @@ static void fake_in_push(uint16_t type, const void *data, int len, int origin) {
 // Required host / coop runtime stubs
 float test_warp_hour(bool *held) { if (held) *held = false; return 12.0f; }
 void test_warp_set_hour(float hour) { (void)hour; }
+// (coop/trial.inc: no Trial running here)
+static bool trial_mode_active(void) { return false; }
+static void trial_ev(Cpu *c, const uint8_t *data, int len, int origin) { (void)c, (void)data, (void)len, (void)origin; }
+static void trial_score_ev(const uint8_t *data, int len, int origin) { (void)data, (void)len, (void)origin; }
 static bool local_in_world(void) { return fake_in_world; }
 static bool local_paused(void) { return fake_paused; }
 static bool spawn_hold(void) { return fake_spawn_hold; }

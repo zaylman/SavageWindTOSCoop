@@ -39,13 +39,13 @@ This file records the key engineering decisions, trade-offs, and invariants for 
 * **Decision:** Add `DN_SPECTATE` to `runtime/coop/downed.inc` (guarded by `#ifdef COOP_TRIAL_HOOKS` so standalone `tests/test_coop_downed*.c` continue compiling unchanged).
   * Land deaths with ≥1 alive teammate get the standard 30 s revive window (`DN_DOWN`).
   * Bleed-out or unrevivable deaths (`Demo048_0` pit/abyss, lava, drowning) transition to `DN_SPECTATE`, holding `Demo006_0`/`Demo048_0` suppressed (`mgr+0x1d12b = 1`) and relocating lava/abyss victims to a safe spot near an alive teammate.
-  * Advancing floors (`COOP_TRIAL_FLOOR`) calls `trial_force_revive_for_warp()` to revive all `DN_DOWN`/`DN_SPECTATE` players at 3 hearts on the new floor.
+  * Advancing floors (`COOP_TRIAL_FLOOR`) stands all `DN_DOWN`/`DN_SPECTATE` players up on the new floor (see D12).
   * Host monitors squad alive count; `0` alive for 1.5 s triggers `COOP_TRIAL_WIPE`, which cleanly resets and warps everyone back to Floor 1 after a 3 s banner.
 
 ### D8. Extra Enemies room-clear gate via `Demo204_*` event abort
 * **Context:** BotW's room-clear exit portals are wired via map `LinkTagAnd` nodes solely to placed map enemies. Run-time extra enemies spawned by `extraenemies_frame()` are not connected to those map links, so the portal would open early.
 * **Decision:** Enable `extraenemies_frame()` in `AocField` (adding Wizzrobes, Octoroks, and Guardian Scouts), count alive extra enemies within 115 m of the room `StartPos`, and abort `Demo204_*` via `A_EV_ABORT` whenever `extra_left > 0`, displaying a HUD warning banner.
-* **Note for future playtesting:** If standing continuously on the exit pad causes `Demo204_*` to re-trigger rapidly while blocked, add a small horizontal poke (~2 m toward room center) right after aborting `Demo204_*` in `runtime/coop/trial.inc`.
+* **Playtest result (2026-12-30):** no rapid re-trigger while blocked, for the host or the guest, so no nudge away from the pad was needed.
 
 ### D9. Extend PvP melee to all remote players (`rav[]`) + optional Lethal Friendly Fire
 * **Context:** Upstream `pvp_melee()` only checked `rp->avatar.actor` (Player 2), ignoring players 3–6, and clamped all friendly-fire damage to leave ≥1 quarter-heart.
@@ -63,3 +63,29 @@ This file records the key engineering decisions, trade-offs, and invariants for 
   * Windows x86-64 drop-in add-on `SavageWind-Coop.zip` (`GAMELIB_ID = 9c2e5aa9f08d79f1`, compat `647bb69a3a6f67b4`) reusing the same `RELEASE=1` LGPL-FFmpeg `savagewind.exe` via `SW_EXE=... bash Co-op/build_coop.sh`; `Co-op/launcher/coop_launcher.c` updated to `SAVAGEWIND_NEEDED = 0.7.3-beta.1` and `UPDATER_API_URL = zaylman/SavageWindTOSCoop/releases/latest` so Windows auto-updates never overwrite the Trial build with upstream
   * Linux x86-64 AppImage (`Savage_Wind-0.7.3-beta.1-x86_64.AppImage`, `GAMELIB_ID = ca2247b5452fb5a4`, compat `5f94516cd2ee9308`) via Ubuntu 22.04 `Containerfile` + `tools/linux/package.sh` (with `chmod +x` on upstream `tools/**/*.sh` scripts stored as `0644` in git)
   * Linux x86-64 Co-op bundle (`SavageWind-Coop-linux-x86_64.tar.gz` via `Co-op/package_linux.sh`, including frozen `overlay-builder` with `nup_reader` + `zstandard`)
+
+### D12. Stand a player up before a warp instead of only refilling hearts
+* **Context:** `trial_force_revive_for_warp()` restored life and warped at once. The game was still in its dead state, went on to its Game Over (`Demo006_0`), and the warp was lost.
+* **Decision:** `trial_ready_to_warp()` gets the player up the way a teammate's revive does (`dn_stand_up`). The warp stays pending until the player is `DN_ALIVE`.
+* **Also:** a player who is down answers a shared cutscene at once ("our Link is down"), so the others don't wait 10 s at each cleared room.
+
+### D13. Clear room flags by name when a run starts again
+* **Context:** The game resets the Trial by loading the save from before it. Our restart only warps, so flags for killed enemies, taken weapons and opened chests stayed on, and the shared damage totals killed enemies again as they appeared.
+* **Decision:** `build_overlay.py` writes the names of the rooms' objects from each player's own files to `coop_trial_flags.txt` (nothing from the game is committed, as in D5). `trial_rooms_as_new()` clears those flags and forgets the damage totals.
+* **Why a list:** the game's flag table only stores CRCs of names, so `AocField_*` flags can't be found by prefix.
+* **Consequence:** the overlay version changed, so everyone's overlay is rebuilt once.
+
+### D14. Late joiners get the same start, and every Trial warp unlocks the paraglider
+* **Context:** Only the Trial start prepared players. A guest pulled in later by a floor sync kept their own hearts and pouch. On an early save it was worse: without the paraglider (`IsGet_PlayerStole2`) the game ends the run of anyone off the Great Plateau (`Demo048_0`), so the guest was thrown out and died.
+* **Decision:** A warp from outside `AocField` runs `trial_prepare_player()` with `late = true`, which keeps the squad's damage totals. `trial_exec_warp()` always sets the paraglider flag.
+* **Trade-off:** the paraglider is unlocked even with fair stats off, and it can end up in the player's save. Without it the Trial can't be played from an early save.
+
+### D15. Send enemies beyond the first 16 in extra packets of the same layout
+* **Context:** An enemy packet holds 16 entries. With two players the rest were never sent, and an enemy the guest never hears of doesn't exist for them: the host had 24 and the guest 18.
+* **Options:** a bigger packet would change the wire layout (a new protocol version) and is already at the usual datagram size. Rotating all enemies through one packet would slow down the nearest ones.
+* **Decision:** Keep the first packet as it was (the 16 most important, every send) and add up to two more per send, in turns, for the rest. Guests do the same towards the host. The limit is 64 entries per player.
+* **Consequence:** protocol 129 is unchanged. Up to about 60 KB/s more upload per guest, only with more than 16 entries. Up to 48 enemies are all updated on every send.
+
+### D16. Release from a `v*` tag
+* **Context:** Pushes to `main` only build. Release files are published only for a `v*` tag, or a manual run with `release_tag`. The Windows updater compares its version with the latest release.
+* **Decision:** For each release, change `Co-op/VERSION`, add a `Co-op/CHANGELOG.md` entry, and push a tag with the same number. The release job runs only if both the Windows and the Linux build succeed.
