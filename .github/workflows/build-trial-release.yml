@@ -31,7 +31,6 @@ jobs:
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
-          location: C:\msys64
           update: false
           install: >-
             make
@@ -42,7 +41,9 @@ jobs:
             mingw-w64-ucrt-x86_64-vulkan-headers
             mingw-w64-ucrt-x86_64-vulkan-loader
             mingw-w64-ucrt-x86_64-shaderc
+            mingw-w64-ucrt-x86_64-spirv-tools
             mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-zlib
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-vulkan-memory-allocator
       - name: Build Windows SavageWind-Coop.zip
@@ -50,6 +51,7 @@ jobs:
         env:
           PY312_WIN: ${{ steps.py312.outputs.python-path }}
         run: |
+          unset PKG_CONFIG_PATH
           export PY312="$(cygpath -u "$PY312_WIN")"
           bash Co-op/build_coop.sh
       - name: Upload Windows Co-op package
@@ -83,8 +85,9 @@ jobs:
         run: |
           docker run --rm -e SW_NO_PGO=1 -v "$PWD:/src" -w /src savagewind-linux-build bash -c '
             set -euo pipefail
-            tools/linux/gen_helper.sh x86_64
-            tools/linux/package.sh x86_64
+            chmod +x tools/*.sh tools/linux/*.sh Co-op/*.sh
+            bash tools/linux/gen_helper.sh x86_64
+            bash tools/linux/package.sh x86_64
             bash Co-op/package_linux.sh
           '
       - name: Upload Linux AppImage

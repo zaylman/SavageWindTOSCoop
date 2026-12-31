@@ -17,12 +17,15 @@ EXPECTED_GAMELIB_ID_COMPAT="${EXPECTED_GAMELIB_ID_COMPAT:-}"
 cd "$(dirname "$0")/.."
 root=$(pwd)
 VERSION=$(tr -d '\r\n' < Co-op/VERSION 2>/dev/null || echo 0.1.0)
-export PATH="/c/msys64/ucrt64/bin:/c/msys64/usr/bin:$PATH"
+if [[ -z "${MSYSTEM:-}" ]] || ! command -v clang >/dev/null 2>&1; then
+    export PATH="/c/msys64/ucrt64/bin:/c/msys64/usr/bin:$PATH"
+fi
 for t in clang make windres; do command -v $t >/dev/null || { echo "missing $t: run tools\\setup_windows.ps1 first"; exit 1; }; done
 py312="${PY312:-$(cygpath -u "$LOCALAPPDATA")/Programs/Python/Python312/python.exe}"
 [[ -x $py312 ]] || { echo "missing Python 3.12 ($py312): run tools\\setup_windows.ps1 first, or set PY312"; exit 1; }
 
 echo "== 1/4 the game program (savagewind.exe with the co-op code; no game code is built or needed)"
+mkdir -p build
 make -j"$(nproc)" build/savagewind.exe
 id=$(make -s -f Makefile -f - print-coop-gamelib-id <<<'print-coop-gamelib-id: ; @echo $(GAMELIB_ID)')
 if [[ -n "$EXPECTED_GAMELIB_ID" && $id != "$EXPECTED_GAMELIB_ID" ]]; then
@@ -58,7 +61,11 @@ cp build/savagewind.exe "$out/"
 echo "$id" > "$out/gamelib.id"
 echo "$id_compat" > "$out/gamelib-compat.id"
 cp LICENSE "$out/LICENSE-SavageWind.txt"
-[[ -f /c/msys64/ucrt64/share/licenses/opus/COPYING ]] && cp /c/msys64/ucrt64/share/licenses/opus/COPYING "$out/LICENSE-Opus.txt"
+if [[ -f /ucrt64/share/licenses/opus/COPYING ]]; then
+    cp /ucrt64/share/licenses/opus/COPYING "$out/LICENSE-Opus.txt"
+elif [[ -f /c/msys64/ucrt64/share/licenses/opus/COPYING ]]; then
+    cp /c/msys64/ucrt64/share/licenses/opus/COPYING "$out/LICENSE-Opus.txt"
+fi
 cp "build/coop-launcher/Savage Wind Co-op.exe" Co-op/build_overlay.py Co-op/astree_tables.py Co-op/bfres_rename.py \
     Co-op/look_clips.py Co-op/armor_dye.py Co-op/nup_reader.py Co-op/COOP-HOWTO.md Co-op/CHANGELOG.md "$out/"
 cp -r build/coop-py "$out/py"
