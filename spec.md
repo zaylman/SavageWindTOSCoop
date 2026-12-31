@@ -86,8 +86,13 @@ bash Co-op/play_coop.sh --split   # 2-4p local split-screen test
 bash Co-op/play_coop.sh --menu    # LAN/online Host or Join via Co-op menu
 ```
 
-### Windows Build
-Run `.github/workflows/build-trial-release.yml` on GitHub Actions, or on a Windows PC run:
+### CI Builds (AppImage + Windows)
+GitHub Actions workflow [`.github/workflows/build-trial-release.yml`](.github/workflows/build-trial-release.yml) builds and uploads all three release artifacts on every push to `main` (verified green on run `52883115987`):
+* **`SavageWind-TOS-Coop-windows-x86_64`** (`SavageWind-Coop.zip` + `.sha256`, Windows `GAMELIB_ID = 9c2e5aa9f08d79f1`, compat `647bb69a3a6f67b4`) — drop-in `Co-op/` folder for stock Savage Wind `0.7.3-beta.1` Windows installs (includes portable Python 3.12 with `oead` + `zstandard` for `.nup` support).
+* **`SavageWind-TOS-Coop-linux-x86_64-AppImage`** (`Savage_Wind-0.7.3-beta.1-x86_64.AppImage`, Linux `GAMELIB_ID = ca2247b5452fb5a4`, compat `5f94516cd2ee9308`) — standalone Linux AppImage with Trial of the Sword Co-op built in.
+* **`SavageWind-TOS-Coop-linux-x86_64-Coop`** (`SavageWind-Coop-linux-x86_64.tar.gz` + `.sha256`) — ready-made Linux `Co-op/` bundle with frozen `overlay-builder` (`oead` + `zstandard`), `setup_coop.sh`, and `play_coop.sh`.
+
+Or on a local Windows PC, run:
 ```powershell
 powershell -ExecutionPolicy Bypass -File Co-op\build_coop.ps1 -Setup
 ```
