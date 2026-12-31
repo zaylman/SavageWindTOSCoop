@@ -40,8 +40,12 @@ jobs:
           update: false
           install: >-
             make
+            diffutils
+            unzip
+            zip
             mingw-w64-ucrt-x86_64-clang
             mingw-w64-ucrt-x86_64-lld
+            mingw-w64-ucrt-x86_64-nasm
             mingw-w64-ucrt-x86_64-sdl3
             mingw-w64-ucrt-x86_64-ffmpeg
             mingw-w64-ucrt-x86_64-vulkan-headers
@@ -52,19 +56,42 @@ jobs:
             mingw-w64-ucrt-x86_64-zlib
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-vulkan-memory-allocator
-      - name: Build Windows SavageWind-Coop.zip
+      - name: Build standalone Windows bundle + Co-op add-on zip
         shell: msys2 {0}
         env:
           PY312_WIN: ${{ steps.py312.outputs.python-path }}
         run: |
+          set -euo pipefail
           unset PKG_CONFIG_PATH
           export PY312="$(cygpath -u "$PY312_WIN")"
-          bash Co-op/build_coop.sh
-      - name: Upload Windows Co-op package
+          chmod +x tools/*.sh Co-op/*.sh
+          mkdir -p /usr/local/bin
+          printf '#!/bin/sh\nexec "%s" "$@"\n' "$PY312" > /usr/local/bin/python3
+          chmod +x /usr/local/bin/python3
+          export PATH="/usr/local/bin:$PATH"
+
+          echo "== Building LGPL FFmpeg, swgen helper, Zig toolchain, and standalone Savage Wind =="
+          bash tools/build_deps_windows.sh
+          make gen-helper GEN_PY="$PY312"
+          bash tools/fetch_zig.sh
+          make -j"$(nproc)" dist DIST_PGO= DIST_LTO=
+
+          echo "== Building Co-op add-on package (reusing RELEASE=1 LGPL-FFmpeg savagewind.exe) =="
+          SW_EXE=build/win-release/savagewind.exe bash Co-op/build_coop.sh
+
+          echo "== Assembling all-in-one standalone Windows bundle (Savage Wind + Co-op) =="
+          rm -rf "build/dist/Savage Wind/Co-op"
+          cp -R build/coop-dist/Co-op "build/dist/Savage Wind/Co-op"
+          (cd build/dist && zip -qr "SavageWind-TOS-Coop-windows-standalone.zip" "Savage Wind")
+          (cd build/dist && sha256sum "SavageWind-TOS-Coop-windows-standalone.zip" | awk '{print $1}' > "SavageWind-TOS-Coop-windows-standalone.zip.sha256")
+          ls -lh build/dist/SavageWind-TOS-Coop-windows-standalone.zip build/coop-dist/SavageWind-Coop.zip
+      - name: Upload Windows packages
         uses: actions/upload-artifact@v4
         with:
           name: SavageWind-TOS-Coop-windows-x86_64
           path: |
+            build/dist/SavageWind-TOS-Coop-windows-standalone.zip
+            build/dist/SavageWind-TOS-Coop-windows-standalone.zip.sha256
             build/coop-dist/SavageWind-Coop.zip
             build/coop-dist/SavageWind-Coop.zip.sha256
 

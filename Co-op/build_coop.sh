@@ -26,7 +26,13 @@ py312="${PY312:-$(cygpath -u "$LOCALAPPDATA")/Programs/Python/Python312/python.e
 
 echo "== 1/4 the game program (savagewind.exe with the co-op code; no game code is built or needed)"
 mkdir -p build
-make -j"$(nproc)" build/savagewind.exe
+if [[ -n "${SW_EXE:-}" && -f "$SW_EXE" ]]; then
+    sw_exe="$SW_EXE"
+    echo "using prebuilt $sw_exe"
+else
+    make -j"$(nproc)" build/savagewind.exe
+    sw_exe="build/savagewind.exe"
+fi
 id=$(make -s -f Makefile -f - print-coop-gamelib-id <<<'print-coop-gamelib-id: ; @echo $(GAMELIB_ID)')
 if [[ -n "$EXPECTED_GAMELIB_ID" && $id != "$EXPECTED_GAMELIB_ID" ]]; then
     echo "game library id $id, expected $EXPECTED_GAMELIB_ID: the clone must have LF line endings"
@@ -57,7 +63,7 @@ echo "== 4/4 the Co-op folder and zip"
 dist=build/coop-dist
 rm -rf -- "$dist" && mkdir -p "$dist/Co-op"
 out=$dist/Co-op
-cp build/savagewind.exe "$out/"
+cp "$sw_exe" "$out/savagewind.exe"
 echo "$id" > "$out/gamelib.id"
 echo "$id_compat" > "$out/gamelib-compat.id"
 cp LICENSE "$out/LICENSE-SavageWind.txt"

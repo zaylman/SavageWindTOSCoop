@@ -25,7 +25,7 @@
 
 typedef wchar_t Path[1024];
 /* The Savage Wind release this co-op version is built for (the one whose game library gamelib.id names). */
-#define SAVAGEWIND_NEEDED L"0.7.2-beta.1"
+#define SAVAGEWIND_NEEDED L"0.7.3-beta.1"
 static wchar_t title[128] = L"Savage Wind Co-op " COOP_VERSION_FALLBACK;
 static const wchar_t setup_text[] =
     L"Setting up co-op from your game files (a few minutes, more with mods)...";
@@ -1497,7 +1497,7 @@ static int run_game(const wchar_t *exe, const wchar_t *extracted, const wchar_t 
 
 /* ---- Auto-updater ------------------------------------------------------- */
 
-#define UPDATER_API_URL L"https://api.github.com/repos/Jaumjvrs/SavageWind-Coop/releases/latest"
+#define UPDATER_API_URL L"https://api.github.com/repos/zaylman/SavageWindTOSCoop/releases/latest"
 #define UPDATER_USER_AGENT L"SavageWind-Coop-Updater"
 
 static BOOL safe_join(Path out, const wchar_t *base, const wchar_t *name) {
