@@ -58,7 +58,7 @@ This file records the key engineering decisions, trade-offs, and invariants for 
 
 ### D11. Windows + Linux AppImage distribution via GitHub Actions
 * **Context:** The local dev host is Linux x86-64 without a MinGW-w64 cross-compiler, while the LAN group has a mix of Windows and Linux PCs.
-* **Decision:** Keep all C/C++ strictly portable across Windows and Linux, host the fork at `https://github.com/zaylman/SavageWindTOSCoop.git`, and run `.github/workflows/build-trial-release.yml` on GitHub Actions to build all three artifacts reproducibly (verified green on run `52883115987`):
+* **Decision:** Keep all C/C++ strictly portable across Windows and Linux, host the fork at `https://github.com/zaylman/SavageWindTOSCoop.git`, and run `.github/workflows/build-trial-release.yml` on GitHub Actions to build all three packages reproducibly (and automatically publish them as GitHub Release assets on `v*` tags or manual `workflow_dispatch` with `release_tag`):
   * Windows x86-64 `SavageWind-Coop.zip` (`GAMELIB_ID = 9c2e5aa9f08d79f1`, compat `647bb69a3a6f67b4`) via MSYS2 UCRT64 + `Co-op/build_coop.sh` (updated to protocol 129, `zstandard==0.26.0` for `.nup`, and guarded `PATH` prepending so `build_coop.sh` never mixes two MSYS2 roots when run inside `msys2/setup-msys2`)
   * Linux x86-64 AppImage (`Savage_Wind-0.7.3-beta.1-x86_64.AppImage`, `GAMELIB_ID = ca2247b5452fb5a4`, compat `5f94516cd2ee9308`) via Ubuntu 22.04 `Containerfile` + `tools/linux/package.sh` (with `chmod +x` on upstream `tools/**/*.sh` scripts stored as `0644` in git)
   * Linux x86-64 Co-op bundle (`SavageWind-Coop-linux-x86_64.tar.gz` via `Co-op/package_linux.sh`, including frozen `overlay-builder` with `nup_reader` + `zstandard`)

@@ -2,11 +2,17 @@ name: Build Trial of the Sword Co-op (AppImage + Windows)
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional tag to publish a GitHub Release (e.g. v0.1.1). Leave blank to upload artifacts only.'
+        required: false
+        default: ''
   push:
     branches: [main]
+    tags: ['v*']
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   windows:
@@ -102,3 +108,31 @@ jobs:
           path: |
             build/dist/SavageWind-Coop-linux-x86_64.tar.gz
             build/dist/SavageWind-Coop-linux-x86_64.tar.gz.sha256
+
+  release:
+    name: Publish GitHub Release
+    needs: [windows, linux-appimage]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          ls -lh release-assets
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* -R "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              -R "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Trial of the Sword Co-op $TAG" \
+              --generate-notes
+          fi
