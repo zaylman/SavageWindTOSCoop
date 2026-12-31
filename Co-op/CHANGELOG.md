@@ -1,5 +1,27 @@
 # Savage Wind Co-op - changelog
 
+## 0.8.1 (2026-12-30)
+
+For Savage Wind 0.7.3-beta.1. Fixes for the Trial of the Sword mode. The co-op protocol stays 129, but every player should
+use 0.8.1. The co-op overlay files are rebuilt once at the next start.
+
+#### Fixed
+- **Guests did not get every enemy in a full room:** only 16 enemies were ever sent. Final Trials floor 1 with Extra
+  enemies x3 had 24 for the host and 18 for the guest. Up to 64 are sent now.
+- **Downed or spectating players got a Game Over** when the team reached the next floor. They respawn there.
+- **Joining a Trial late:** a guest with an early save was thrown out of the Trial and died. Late joiners now get the
+  paraglider, and the same pouch and fair stats as everyone else.
+- **Fair stats** gave 3 hearts and one stamina wheel instead of 13 and two.
+- **Worn armor** was not removed at the start of a run.
+- **A second run** (team wipe or restart) kept dead enemies dead and taken loot gone.
+- **10 s wait at each cleared room** while a teammate was down.
+- **The Final Trials were shown as the Middle Trials.**
+
+#### Known
+- Starting a Trial empties the pouch and nothing gives it back: back up your save first.
+- Tested on Linux with two games on one PC, on the first floors of each Trial. Not tested: Windows, more than two players
+  in one session, separate PCs, the later floors and finishing a Trial.
+
 ## 0.7.9 (2026-12-27)
 
 **For Savage Wind 0.7.3-beta.1.** Update your normal Savage Wind to **0.7.3-beta.1** and let it finish updating its game
