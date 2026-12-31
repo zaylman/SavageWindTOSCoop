@@ -962,6 +962,24 @@ static void cmd_coop(int argc, char **argv, ControlReply *r) {
         control_field_str(r, "state", s);
         return;
     }
+    if (argc >= 2 && !strcmp(argv[1], "trial")) {  // coop trial start <1|2|3> | sync | reset | status
+        if (argc == 4 && !strcmp(argv[2], "start")) {
+            int c = atoi(argv[3]);
+            bool ok = coop_trial_request_start(c);
+            control_field_str(r, "state", ok ? "queued" : "need host + course 1..3");
+            return;
+        }
+        if (argc == 3 && !strcmp(argv[2], "sync")) {
+            control_field_str(r, "state", coop_trial_request_sync_floor() ? "queued" : "need host");
+            return;
+        }
+        if (argc == 3 && !strcmp(argv[2], "reset")) {
+            control_field_str(r, "state", coop_trial_request_reset_scores() ? "queued" : "need host");
+            return;
+        }
+        control_field_str(r, "state", coop_trial_status_text());
+        return;
+    }
     if (argc == 4 && !strcmp(argv[1], "tpstage")) {  // coop tpstage <map> <pos>: the game's warp event (dev probe)
         if (strlen(argv[2]) >= 48 || strlen(argv[3]) >= 48) { control_field_str(r, "state", "names too long"); return; }
         snprintf(tp_dev.map, sizeof tp_dev.map, "%s", argv[2]);

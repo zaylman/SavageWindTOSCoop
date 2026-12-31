@@ -61,7 +61,9 @@ static int player_hit_ex(uint64_t pa, int dmg, int level, int kind, int flags, c
     return dmg;
 }
 static int player_hit(uint64_t pa, int dmg, int level, int kind, int flags, const float dir[3]) {
-    return player_hit_ex(pa, dmg, level, kind, flags, dir, false);
+    int got = player_hit_ex(pa, dmg, level, kind, flags, dir, trial_pvp_lethal_on());
+    if (got > 0) trial_note_pvp_hit();
+    return got;
 }
 static void hit_restore_frame(void) {
     if (hit_restore.frames <= 0 || --hit_restore.frames > 0) return;
@@ -196,7 +198,7 @@ static struct {
     float base_prev[3], tip_prev[3];
     uint64_t start_ns;
     int hits;
-} pvp;
+} pvp, pvp_per[COOP_MAX_PLAYERS];
 static struct { volatile uint64_t until_ns; } pvptrace_dev;  // `coop pvptrace <s>` (dev): blade vs body, per frame
 
 // Is our Link able to take a hit now (in the world, alive, no cutscene)?
@@ -248,27 +250,30 @@ static void hitwatch_frame(uint64_t pa) {
     if (hitwatch.left > 0) hitwatch.left--;
 }
 
-// -- melee (victim side): the avatar's blade against our body
-static void pvp_melee(Cpu *c, uint64_t pa, const CoopState *rs, uint64_t now, bool trace) {
+// -- melee (victim side): any remote avatar's blade against our body (works for all 2..8 players)
+static void pvp_melee_one(Cpu *c, uint64_t pa, int pid, uint64_t av_actor, bool av_have_prev, const float av_mtx_prev[12],
+                          const CoopState *rs, uint64_t now, bool trace) {
+    if (pid < 0 || pid >= COOP_MAX_PLAYERS) return;
+    __typeof__(pvp_per[0]) *st = &pvp_per[pid];
     const CoopGear *g = &rs->gear[COOP_GEAR_WEAPON];
     // (the Korok Leaf blows wind instead: pvp_wind)
     if (!pvp_on() || !pvp_attack_anim(rs->anim) || !g->name[0] || g->bone != COOP_BONE_WEAPON_R ||
         !strcmp(g->name, "Weapon_Lsword_056")) {
-        pvp.have_prev = false;
+        st->have_prev = false;
         return;
     }
-    if (rs->anim_seq == pvp.seq_done) return;  // (this swing already hit us)
-    if (rs->anim_seq != pvp.seq_cur) pvp.seq_cur = rs->anim_seq, pvp.start_ns = now, pvp.have_prev = false;
+    if (rs->anim_seq == st->seq_done) return;  // (this swing already hit us)
+    if (rs->anim_seq != st->seq_cur) st->seq_cur = rs->anim_seq, st->start_ns = now, st->have_prev = false;
     float me[3];
     memcpy(me, (const void *)(uintptr_t)(player_info_ptr() + 0x88), 12);
-    const float *am = (const float *)(uintptr_t)(rp->avatar.actor + ACTOR_MTX);
+    const float *am = (const float *)(uintptr_t)(av_actor + ACTOR_MTX);
     float apos[3] = {am[3], am[7], am[11]};
-    if (dist3(apos, me) > 5.0f && !trace) { pvp.have_prev = false; return; }
+    if (dist3(apos, me) > 5.0f && !trace) { st->have_prev = false; return; }
     float b[12], m[12];
-    if (!bone_matrix(c, rp->avatar.actor, "Weapon_R", b)) return;
+    if (!bone_matrix(c, av_actor, "Weapon_R", b)) return;
     // (the bone is from the last model update, before this frame's move of the avatar: carried along, gear_frame)
     float inv[12], delta[12], bn[12];
-    if (rp->avatar.have_prev && mtx_inv(rp->avatar.mtx_prev, inv)) {
+    if (av_have_prev && mtx_inv(av_mtx_prev, inv)) {
         mtx_mul(am, inv, delta);
         mtx_mul(delta, b, bn);
         memcpy(b, bn, sizeof b);
@@ -279,18 +284,18 @@ static void pvp_melee(Cpu *c, uint64_t pa, const CoopState *rs, uint64_t now, bo
     float lo[3] = {me[0], me[1] + PVP_BODY_LO, me[2]}, hi[3] = {me[0], me[1] + PVP_BODY_HI, me[2]};
     float best = 1e9f;
     for (int i = 1; i <= 4; i++) {  // (swept from the last frame's blade: a swing moves the tip ~0.3 m a frame)
-        float t = pvp.have_prev ? i / 4.0f : 1.0f, bb[3], tt[3];
+        float t = st->have_prev ? i / 4.0f : 1.0f, bb[3], tt[3];
         for (int k = 0; k < 3; k++) {
-            bb[k] = pvp.have_prev ? pvp.base_prev[k] + (base[k] - pvp.base_prev[k]) * t : base[k];
-            tt[k] = pvp.have_prev ? pvp.tip_prev[k] + (tip[k] - pvp.tip_prev[k]) * t : tip[k];
+            bb[k] = st->have_prev ? st->base_prev[k] + (base[k] - st->base_prev[k]) * t : base[k];
+            tt[k] = st->have_prev ? st->tip_prev[k] + (tip[k] - st->tip_prev[k]) * t : tip[k];
         }
         float d = seg_seg(bb, tt, lo, hi);
         if (d < best) best = d;
     }
-    memcpy(pvp.base_prev, base, 12), memcpy(pvp.tip_prev, tip, 12), pvp.have_prev = true;
+    memcpy(st->base_prev, base, 12), memcpy(st->tip_prev, tip, 12), st->have_prev = true;
     if (trace)
-        LOG("[coop] pvptrace: %s seq %u %.0f ms grip %.2f %.2f %.2f tip %.2f %.2f %.2f me %.2f %.2f %.2f avatar %.2f %.2f "
-            "%.2f blade-body %.2f m\n", coop_anim_as[rs->anim], rs->anim_seq, (now - pvp.start_ns) / 1e6, base[0],
+        LOG("[coop] pvptrace: pid %d %s seq %u %.0f ms grip %.2f %.2f %.2f tip %.2f %.2f %.2f me %.2f %.2f %.2f avatar %.2f %.2f "
+            "%.2f blade-body %.2f m\n", pid, coop_anim_as[rs->anim], rs->anim_seq, (now - st->start_ns) / 1e6, base[0],
             base[1], base[2], tip[0], tip[1], tip[2], me[0], me[1], me[2], apos[0], apos[1], apos[2], best);
     if (best > PVP_BODY_R) return;
     char as[64];
@@ -299,9 +304,9 @@ static void pvp_melee(Cpu *c, uint64_t pa, const CoopState *rs, uint64_t now, bo
         if (said++ < 20) LOG("[coop] pvp: the blade touches us but we can't be hit now (AS %s)\n", as);
         return;
     }
-    pvp.seq_done = rs->anim_seq;
+    st->seq_done = rs->anim_seq;
     if (pvp_guarded(c, pa, apos)) {
-        LOG("[coop] pvp: blocked the other player's %s with the shield (%s)\n", coop_anim_as[rs->anim], as);
+        LOG("[coop] pvp: blocked player %d's %s with the shield (%s)\n", pid, coop_anim_as[rs->anim], as);
         guard_fx(c, pa, apos);
         return;
     }
@@ -312,8 +317,9 @@ static void pvp_melee(Cpu *c, uint64_t pa, const CoopState *rs, uint64_t now, bo
     float away[3] = {me[0] - apos[0], 0, me[2] - apos[2]};
     int got = player_hit(pa, dmg, big ? 2 : 1, big ? 0x15 : 0x11, big ? 0x10 : 0x14, away);
     pvp.hits++;
-    LOG("[coop] pvp: hit by the other player's %s (%s, power %d): -%d life (%d -> %d), %s reaction\n",
-        coop_anim_as[rs->anim], g->name, power, got, life, life - got, big ? "large" : "medium");
+    st->hits++;
+    LOG("[coop] pvp: hit by player %d's %s (%s, power %d): -%d life (%d -> %d), %s reaction\n",
+        pid, coop_anim_as[rs->anim], g->name, power, got, life, life - got, big ? "large" : "medium");
 }
 
 // ---- enemy melee on the partner (2026-11-15: enemies must really attack the second player).
@@ -1287,10 +1293,17 @@ static void pvp_frame(Cpu *c) {
         guard_fx(c, pa, from);
     }
     foe_melee_frame(c, pa, now);
-    if (!have ||!rp->avatar.actor || !avatar_alive() || rp->avatar.frames < 6) {
+    bool trace = pvptrace_dev.until_ns && now < pvptrace_dev.until_ns;
+    for (int i = 0; i < rav_n; i++) {
+        const struct RemoteAv *ra = &rav[i];
+        if (!ra->actor || !ra->fresh || ra->pid < 0 || ra->pid >= COOP_MAX_PLAYERS) continue;
+        const PlayerState *ps = ra->partner ? rp : multi_ctx[ra->pid];
+        if (!ps) continue;
+        pvp_melee_one(c, pa, ra->pid, ra->actor, ps->avatar.have_prev, ps->avatar.mtx_prev, &ra->rs, now, trace);
+    }
+    if (!have || !rp->avatar.actor || !avatar_alive() || rp->avatar.frames < 6) {
         pvp.have_prev = false;
         return;
     }
-    pvp_melee(c, pa, &rs, now, pvptrace_dev.until_ns && now < pvptrace_dev.until_ns);
     pvp_wind(c, pa, &rs, now);
 }

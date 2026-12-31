@@ -1,0 +1,101 @@
+name: Build Trial of the Sword Co-op (AppImage + Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows x86-64 (SavageWind-Coop.zip)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Enforce LF line endings for GAMELIB_ID parity
+        shell: bash
+        run: |
+          git config core.autocrlf false
+          git config core.eol lf
+          git rm --cached -r . >/dev/null
+          git reset --hard HEAD
+      - uses: actions/setup-python@v5
+        id: py312
+        with:
+          python-version: '3.12'
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          location: C:\msys64
+          update: false
+          install: >-
+            make
+            mingw-w64-ucrt-x86_64-clang
+            mingw-w64-ucrt-x86_64-lld
+            mingw-w64-ucrt-x86_64-sdl3
+            mingw-w64-ucrt-x86_64-ffmpeg
+            mingw-w64-ucrt-x86_64-vulkan-headers
+            mingw-w64-ucrt-x86_64-vulkan-loader
+            mingw-w64-ucrt-x86_64-shaderc
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-vulkan-memory-allocator
+      - name: Build Windows SavageWind-Coop.zip
+        shell: msys2 {0}
+        env:
+          PY312_WIN: ${{ steps.py312.outputs.python-path }}
+        run: |
+          export PY312="$(cygpath -u "$PY312_WIN")"
+          bash Co-op/build_coop.sh
+      - name: Upload Windows Co-op package
+        uses: actions/upload-artifact@v4
+        with:
+          name: SavageWind-TOS-Coop-windows-x86_64
+          path: |
+            build/coop-dist/SavageWind-Coop.zip
+            build/coop-dist/SavageWind-Coop.zip.sha256
+
+  linux-appimage:
+    name: Linux x86-64 (AppImage + Co-op package)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Build Ubuntu 22.04 AppImage builder image
+        run: docker build -t savagewind-linux-build -f tools/linux/Containerfile tools/linux
+      - name: Run Trial & downed unit tests
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src savagewind-linux-build bash -c '
+            set -euo pipefail
+            clang -O1 -Wall -Wno-unused-function -Iruntime -D_GNU_SOURCE tests/test_coop_trial.c -o /tmp/test_coop_trial -lpthread -lm -ldl
+            /tmp/test_coop_trial
+            clang -O1 -Wall -Wno-unused-function -Iruntime tests/test_coop_downed.c -o /tmp/test_coop_downed && /tmp/test_coop_downed
+            clang -O1 -Wall -Wno-unused-function -Iruntime tests/test_coop_downed_die.c -o /tmp/test_coop_downed_die && /tmp/test_coop_downed_die
+          '
+      - name: Build Linux AppImage and Co-op tarball
+        run: |
+          docker run --rm -e SW_NO_PGO=1 -v "$PWD:/src" -w /src savagewind-linux-build bash -c '
+            set -euo pipefail
+            tools/linux/gen_helper.sh x86_64
+            tools/linux/package.sh x86_64
+            bash Co-op/package_linux.sh
+          '
+      - name: Upload Linux AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: SavageWind-TOS-Coop-linux-x86_64-AppImage
+          path: build/dist/*.AppImage
+      - name: Upload Linux Co-op package
+        uses: actions/upload-artifact@v4
+        with:
+          name: SavageWind-TOS-Coop-linux-x86_64-Coop
+          path: |
+            build/dist/SavageWind-Coop-linux-x86_64.tar.gz
+            build/dist/SavageWind-Coop-linux-x86_64.tar.gz.sha256

@@ -103,6 +103,7 @@ static const Setting settings[] = {
     I(stick_cam_y, STICK_CAM_MIN, STICK_CAM_MAX, NULL), B(toggle_zl), B(toggle_zr), B(toggle_sprint), I(menu_text_size, 80, 150, NULL),
     B(old_ui), B(menu_remember_pos), B(auto_continue), B(menu_tip_seen), B(camera_keep_stealth),
     B(coop_share_prog), B(coop_share_upgrades), B(coop_share_inv), B(coop_share_rupees), B(coop_share_buffs), B(coop_shared_story), B(coop_player_damage),
+    B(coop_pvp_lethal), B(coop_trial_mode), I(coop_trial_scoreboard, 0, 2, "off|auto|always"), B(coop_trial_fair_stats),
 };
 #undef B
 #undef I

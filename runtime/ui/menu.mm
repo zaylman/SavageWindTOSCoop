@@ -57,7 +57,8 @@ extern "C" {
 #include "../items.h"
 #include "../motion.h"
 #include "../settings.h"
-#include "../coop_net.h"  // (coop-looks: CoopNameTag)
+#include "../coop_net.h"
+#include "../coop_trial.h"  // (coop-looks: CoopNameTag)
 #include "../coop_voice.h"
 #include "coop_menu.h"
 bool rtr_supported(void);  // (nvn/vulkan/raytrace.h)
@@ -3428,9 +3429,129 @@ static void coop_pings_draw(ImGuiIO &io, float scale) {
         dl->AddText(g_font, fs, ImVec2(lx, ly), col, lbl);
     }
 }
+// ------------------------------------------------------------------ Trial of the Sword HUD & LAN scoreboard (runtime/coop/trial.inc)
+static void coop_trial_draw(ImGuiIO &io, float scale) {
+    CoopTrialHud h;
+    if (!coop_trial_hud(&h) || !g_font) return;
+    static const ImU32 tint_rgb[COOP_TINT_COUNT] = {
+        IM_COL32(255, 255, 255, 255), IM_COL32(255, 120, 110, 255), IM_COL32(130, 170, 255, 255),
+        IM_COL32(130, 240, 140, 255), IM_COL32(255, 230, 100, 255), IM_COL32(205, 150, 255, 255),
+        IM_COL32(190, 190, 190, 255), IM_COL32(255, 255, 255, 255)};
+    ImDrawList *dl = ImGui::GetBackgroundDrawList();
+    float W = io.DisplaySize.x, H = io.DisplaySize.y;
+    float s = fmaxf(scale, 0.5f);
+    float fs = g_font->FontSize * s * 0.78f;
+    if (fs < 11.0f) fs = 11.0f;
+
+    // 1. Center-top transient status banner (floor advance, extra-enemy portal block, eliminated, team wipe)
+    if (h.banner[0] && h.banner_alpha > 0.01f) {
+        float bfs = fs * 1.25f;
+        ImVec2 ts = g_font->CalcTextSizeA(bfs, FLT_MAX, 0, h.banner);
+        float px = bfs * 0.9f, py = bfs * 0.45f;
+        float bx = (W - ts.x) * 0.5f - px, by = H * 0.08f;
+        int a = (int)(255.0f * h.banner_alpha);
+        ImU32 bg = h.banner_warn ? IM_COL32(70, 16, 16, a * 205 / 255) : IM_COL32(14, 22, 32, a * 200 / 255);
+        ImU32 br = h.banner_warn ? IM_COL32(255, 110, 80, a) : IM_COL32(120, 200, 255, a);
+        ImU32 tc = h.banner_warn ? IM_COL32(255, 225, 210, a) : IM_COL32(240, 248, 255, a);
+        dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + ts.x + px * 2.0f, by + ts.y + py * 2.0f), bg, bfs * 0.35f);
+        dl->AddRect(ImVec2(bx, by), ImVec2(bx + ts.x + px * 2.0f, by + ts.y + py * 2.0f), br, bfs * 0.35f, 0, fmaxf(1.5f, s * 1.5f));
+        dl->AddText(g_font, bfs, ImVec2(bx + px + 1, by + py + 1), IM_COL32(0, 0, 0, a * 200 / 255), h.banner);
+        dl->AddText(g_font, bfs, ImVec2(bx + px, by + py), tc, h.banner);
+    }
+
+    // 2. Top-right Trial status & LAN Scoreboard panel
+    if (!h.show_panel || h.count <= 0) return;
+    float pad = fs * 0.55f;
+    float row_h = fs * 1.45f;
+    float col_name = fs * 8.5f;
+    float col_num = fs * 2.8f;
+    float col_dmg = fs * 3.8f;
+    float col_st = fs * 4.4f;
+    float box_w = pad * 2.0f + col_name + col_num * 3.0f + col_dmg + col_st;
+    float head_h = h.in_trial ? fs * 2.8f : fs * 1.5f;
+    float box_h = pad * 2.0f + head_h + row_h * (1 + h.count) + pad * 0.5f;
+    float x = W - box_w - 22.0f * s;
+    float y = 22.0f * s;
+
+    dl->AddRectFilled(ImVec2(x, y), ImVec2(x + box_w, y + box_h), IM_COL32(10, 14, 20, 165), fs * 0.35f);
+    dl->AddRect(ImVec2(x, y), ImVec2(x + box_w, y + box_h), IM_COL32(120, 170, 210, 130), fs * 0.35f, 0, fmaxf(1.0f, s));
+
+    float cy = y + pad;
+    if (h.in_trial) {
+        const char *cname = h.course == 1 ? "BEGINNING TRIALS" : h.course == 2 ? "MIDDLE TRIALS" : h.course == 3 ? "FINAL TRIALS" : "TRIAL OF THE SWORD";
+        char title[96], sub[96];
+        snprintf(title, sizeof title, "%s  —  FLOOR %d", cname, h.floor_num > 0 ? h.floor_num : 1);
+        snprintf(sub, sizeof sub, "Alive: %d/%d   |   Foes left: %d%s",
+                 h.alive_count, h.total_count, h.enemies_left, h.extra_left > 0 ? " (incl. extra)" : "");
+        dl->AddText(g_font, fs * 0.95f, ImVec2(x + pad + 1, cy + 1), IM_COL32(0, 0, 0, 200), title);
+        dl->AddText(g_font, fs * 0.95f, ImVec2(x + pad, cy), IM_COL32(140, 220, 255, 255), title);
+        cy += fs * 1.25f;
+        ImU32 scol = h.enemies_left == 0 ? IM_COL32(130, 245, 150, 255) : IM_COL32(220, 225, 235, 230);
+        dl->AddText(g_font, fs * 0.85f, ImVec2(x + pad, cy), scol, sub);
+        cy += fs * 1.45f;
+    } else {
+        dl->AddText(g_font, fs * 0.95f, ImVec2(x + pad, cy), IM_COL32(140, 220, 255, 255), "LAN SCOREBOARD");
+        cy += fs * 1.45f;
+    }
+
+    // Column headers
+    float cx_name = x + pad;
+    float cx_k = cx_name + col_name;
+    float cx_r = cx_k + col_num;
+    float cx_d = cx_r + col_num;
+    float cx_dmg = cx_d + col_num;
+    float cx_st = cx_dmg + col_dmg;
+    ImU32 hcol = IM_COL32(170, 185, 205, 220);
+    float cfs = fs * 0.82f;
+    dl->AddText(g_font, cfs, ImVec2(cx_name, cy), hcol, "Player");
+    dl->AddText(g_font, cfs, ImVec2(cx_k, cy), hcol, "Kills");
+    dl->AddText(g_font, cfs, ImVec2(cx_r, cy), hcol, "Rev");
+    dl->AddText(g_font, cfs, ImVec2(cx_d, cy), hcol, "Down");
+    dl->AddText(g_font, cfs, ImVec2(cx_dmg, cy), hcol, "Dmg");
+    dl->AddText(g_font, cfs, ImVec2(cx_st, cy), hcol, "Status");
+    cy += row_h * 0.9f;
+    dl->AddLine(ImVec2(x + pad, cy), ImVec2(x + box_w - pad, cy), IM_COL32(120, 150, 180, 90), 1.0f);
+    cy += pad * 0.45f;
+
+    for (int i = 0; i < h.count; i++) {
+        const CoopTrialScoreRow &r = h.rows[i];
+        if (r.local)
+            dl->AddRectFilled(ImVec2(x + pad * 0.5f, cy - 2.0f), ImVec2(x + box_w - pad * 0.5f, cy + row_h - 3.0f),
+                              IM_COL32(255, 255, 255, 22), fs * 0.2f);
+        ImU32 ncol = tint_rgb[r.tint >= 0 && r.tint < COOP_TINT_COUNT ? r.tint : 0];
+        char nbuf[40], kbuf[16], rbuf[16], dbuf[16], dmgbuf[20], sbuf[24];
+        snprintf(nbuf, sizeof nbuf, "%d. %s", i + 1, r.name);
+        snprintf(kbuf, sizeof kbuf, "%u", r.kills);
+        snprintf(rbuf, sizeof rbuf, "%u", r.revives);
+        snprintf(dbuf, sizeof dbuf, "%u", r.deaths);
+        snprintf(dmgbuf, sizeof dmgbuf, "%u", r.damage);
+        ImU32 stcol = IM_COL32(130, 240, 145, 255);
+        if (r.state == COOP_TRIAL_PLAYER_DOWNED) {
+            snprintf(sbuf, sizeof sbuf, "DOWN %ds", r.down_secs > 0 ? r.down_secs : 0);
+            stcol = IM_COL32(255, 195, 75, 255);
+        } else if (r.state == COOP_TRIAL_PLAYER_SPECTATE) {
+            snprintf(sbuf, sizeof sbuf, "OUT");
+            stcol = IM_COL32(255, 100, 90, 255);
+        } else {
+            snprintf(sbuf, sizeof sbuf, "ALIVE");
+        }
+        dl->PushClipRect(ImVec2(cx_name, cy - 2.0f), ImVec2(cx_k - 4.0f, cy + row_h), true);
+        dl->AddText(g_font, cfs, ImVec2(cx_name + 1, cy + 1), IM_COL32(0, 0, 0, 200), nbuf);
+        dl->AddText(g_font, cfs, ImVec2(cx_name, cy), ncol, nbuf);
+        dl->PopClipRect();
+        ImU32 vcol = IM_COL32(235, 240, 245, 245);
+        dl->AddText(g_font, cfs, ImVec2(cx_k, cy), vcol, kbuf);
+        dl->AddText(g_font, cfs, ImVec2(cx_r, cy), vcol, rbuf);
+        dl->AddText(g_font, cfs, ImVec2(cx_d, cy), vcol, dbuf);
+        dl->AddText(g_font, cfs, ImVec2(cx_dmg, cy), vcol, dmgbuf);
+        dl->AddText(g_font, cfs, ImVec2(cx_st, cy), stcol, sbuf);
+        cy += row_h;
+    }
+}
 static bool coop_tags_pending(void) {
+    CoopTrialHud th;
     return coop_ping_marks(NULL, 0) > 0 || coop_name_tags(NULL, 0) > 0 || coop_revive_huds(NULL, 0) > 0 || coop_party_rows(NULL, 0) > 0 ||
-           coop_partner_arrows(NULL, 0) > 0 || coop_rest_hud(NULL) || coop_voice_local_talking();
+           coop_partner_arrows(NULL, 0) > 0 || coop_rest_hud(NULL) || coop_voice_local_talking() || coop_trial_hud(&th);
 }
 // ------------------------------------------------------------------ co-op map arrows (runtime/coop/mapmark.inc)
 // The other players on the minimap / open map: an arrow like Link's own, in that player's tunic colour, pointing where
@@ -5013,7 +5134,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         bg->AddText(g_font, fs, ImVec2((io.DisplaySize.x - ts.x) * .5f, io.DisplaySize.y * .5f - ts.y * .5f),
                     IM_COL32(235, 235, 235, (int)(235 * tpa)), t);
     }
-    if (!open && !kbd && !sizes && !con) coop_party_draw(io, scale), coop_pings_draw(io, scale), coop_tags_draw(io, scale);  // (first: under the other overlays)
+    if (!open && !kbd && !sizes && !con) coop_party_draw(io, scale), coop_trial_draw(io, scale), coop_pings_draw(io, scale), coop_tags_draw(io, scale);  // (first: under the other overlays)
     if (!open && !kbd && !sizes && !con) {
         coop_arrows_draw(io);  // (the other players on the map)
         if (const char *notice = coop_menu_dish_notice(true)) {

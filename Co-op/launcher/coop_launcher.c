@@ -2844,11 +2844,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE previous, PWSTR command, int show)
     if (error == ERROR_ALREADY_EXISTS) fail(L"Savage Wind Co-op is already running");
     check_data(data);
 
-    Path exe, library, extracted, romfs, title_pack, overlay, save, ini;
+    Path exe, library, extracted, romfs, title_pack, nup_txt, overlay, save, ini;
     join(extracted, game, L"extracted");
     join(romfs, extracted, L"romfs");
     join(title_pack, romfs, L"Pack\\TitleBG.pack");
-    if (!is_file(title_pack)) no_game_files(coop, game, title_pack);
+    join(nup_txt, extracted, L"nup.txt");
+    if (!is_file(title_pack)) {
+        if (is_file(nup_txt)) lstrcpynW(romfs, extracted, _countof(romfs));
+        else no_game_files(coop, game, title_pack);
+    }
 
     cleanup_updater_leftovers(coop, self_exe);
     check_for_update(inst, coop, game, self_exe, current_ver, mutex);

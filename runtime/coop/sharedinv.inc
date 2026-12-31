@@ -56,6 +56,7 @@ static void sharedinv_upgrades_opt_ev(const void *data, int len) {
     coop_net_set_host_share_upgrades(on ? 1 : 0);
 }
 static bool shared_inv_on(void) {
+    if (trial_mode_active() && trial_in_aocfield_now()) return false;
     return shared_inv_env_on() && coop_net_share_inv() == 1;
 }
 // (108) Share rupees (only meaningful with Shared inventory on; the host decides) and cooked dish sharing.

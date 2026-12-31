@@ -1427,6 +1427,14 @@ static void world_event_from(Cpu *c, uint16_t type, const uint8_t *data, int len
         party_ev(data, len, origin);
         return;
     }
+    if (type == COOP_EV_TRIAL) {
+        trial_ev(c, data, len, origin);
+        return;
+    }
+    if (type == COOP_EV_SCORE) {
+        trial_score_ev(data, len, origin);
+        return;
+    }
     if (type == COOP_EV_WILD_POLL || type == COOP_EV_WILD_ROSTER) {
         wildlife_event(c, type, data, len, origin);
         return;
@@ -1887,12 +1895,18 @@ static void world_frame(Cpu *c) {
         // locked: a partner could open the same shrine chest again. SAVAGEWIND_COOP_SHRINEFLAGS=0: "DungeonNNN" as before.)
         static int cdg = -1;
         if (cdg < 0) cdg = sw_on(SHRINEFLAGS);
+        const char *slash = strchr(area, '/');
         const char *prefix = !strcmp(area, "MainField")                ? "MainField"
+                             : !strcmp(area, "AocField")               ? "AocField"
                              : !strncmp(area, "MainFieldDungeon/", 17) ? "MainFieldDungeon"
                              : cdg && !strncmp(area, "CDungeon/", 9)   ? "CDungeon"
-                                                                       : strchr(area, '/') + 1;
-        struct NamedCtx x = {prefix, now, {me[0], me[1], me[2]}};
-        walk_actors(c, world_actor_name, named_seen, &x);
+                             : slash                                   ? slash + 1
+                                                                       : area;
+        // (TRIAL) Per-player loot in Trial of the Sword: do not sync AocField pickup/chest flags across players.
+        if (strcmp(area, "AocField") || !trial_mode_active()) {
+            struct NamedCtx x = {prefix, now, {me[0], me[1], me[2]}};
+            walk_actors(c, world_actor_name, named_seen, &x);
+        }
     }
     chest_mine_frame(c, now, me);
     // (108) a load in progress (a manual System > Load included, which keeps PlayerInfo "placed"): drop the flag

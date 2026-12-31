@@ -582,7 +582,7 @@ static const char *avatar_as_upper(int anim_upper, const char *weapon) {
 static uint32_t local_area(char *text, size_t cap) {
     uint64_t t = LD64(A_MAP_TYPE + 8), n = LD64(A_MAP_NAME + 8);
     const char *type = t ? (const char *)(uintptr_t)t : "", *name = n ? (const char *)(uintptr_t)n : "";
-    if (!strcmp(type, "MainField")) snprintf(text, cap, "%s", type);
+    if (!strcmp(type, "MainField") || !strcmp(type, "AocField")) snprintf(text, cap, "%s", type);
     else snprintf(text, cap, "%.40s/%.40s", type, name);
     return (uint32_t)crc32(0, (const Bytef *)text, (uInt)strlen(text));
 }

@@ -62,3 +62,9 @@ runtime/game_place_table.inc
 
 # (2026-12-01) a worker pasted its build here; never commit build outputs
 build-run/
+
+# Co-op local overlays, saves, and Python environments (built from player's own game files)
+Co-op/local/
+Co-op/play/
+Co-op/play-*/
+Co-op/tools-ext/

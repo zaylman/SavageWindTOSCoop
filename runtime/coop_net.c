@@ -2246,6 +2246,30 @@ bool coop_vitals_ok(const CoopVitals *e) {
     if (e->life < 0 || e->life > 200 || e->life_max < 1 || e->life_max > 200) return false;
     return e->stamina <= 6000 && e->stamina_max >= 1 && e->stamina_max <= 6000;
 }
+bool coop_trial_ev_ok(const CoopTrialEv *e) {
+    if (e->what < COOP_TRIAL_START || e->what > COOP_TRIAL_RESET_SCORE) return false;
+    if (e->course > 3 || e->floor > 60) return false;
+    if (e->what == COOP_TRIAL_STATE && e->state > 2) return false;
+    if (e->what == COOP_TRIAL_OPT && (e->state & ~COOP_TRIAL_OPT_ALL)) return false;
+    if (!memchr(e->sec, 0, sizeof e->sec) || !memchr(e->pos_name, 0, sizeof e->pos_name)) return false;
+    if (e->sec[0]) {
+        if (strlen(e->sec) != 3 || e->sec[0] < 'A' || e->sec[0] > 'J' || e->sec[1] != '-' ||
+            e->sec[2] < '1' || e->sec[2] > '8')
+            return false;
+    }
+    for (size_t i = 0; e->pos_name[i]; i++) {
+        unsigned char c = (unsigned char)e->pos_name[i];
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) return false;
+    }
+    if (e->what == COOP_TRIAL_FLOOR && (!e->sec[0] || !e->pos_name[0])) return false;
+    if (e->what == COOP_TRIAL_START && (e->course < 1 || e->course > 3)) return false;
+    return true;
+}
+bool coop_score_ev_ok(const CoopScoreEv *e) {
+    if (e->pid >= COOP_MAX_PLAYERS || e->flags || e->pad) return false;
+    return e->kills <= 1000000u && e->deaths <= 1000000u && e->revives <= 1000000u &&
+           e->damage <= 100000000u && e->pvp_hits <= 1000000u;
+}
 bool coop_critter_ok(const CoopCritter *e) {
     if (!e->hash || !e->area) return false;
     for (int k = 0; k < 3; k++)

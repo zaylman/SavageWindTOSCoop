@@ -269,9 +269,16 @@ static int extraenemies_n(void) {
 }
 static bool extraenemy_kind(const char *n) {
     static const char *const k[] = {"Enemy_Bokoblin", "Enemy_Moblin", "Enemy_Lizalfos", "Enemy_Chuchu", "Enemy_Keese"};
-    if (strstr(n, "Boss") || strstr(n, "Dark") || strstr(n, "Guard")) return false;
+    static const char *const kt[] = {"Enemy_Wizzrobe", "Enemy_Octarock", "Enemy_Guardian_Mini"};
+    bool in_trial = trial_in_aocfield_now();
+    if (strstr(n, "Boss") || strstr(n, "Dark") || strstr(n, "Guard")) {
+        if (!(in_trial && !strncmp(n, "Enemy_Guardian_Mini", 19))) return false;
+    }
     for (unsigned i = 0; i < sizeof k / sizeof *k; i++)
         if (!strncmp(n, k[i], strlen(k[i]))) return true;
+    if (in_trial)
+        for (unsigned i = 0; i < sizeof kt / sizeof *kt; i++)
+            if (!strncmp(n, kt[i], strlen(kt[i]))) return true;
     return false;
 }
 #define EXTRAENEMY_R 80.0f  // (only placed enemies this close to a player get extras)
@@ -337,7 +344,8 @@ static void extraenemies_frame(Cpu *c, uint64_t now) {
     next_ns = now + 300000000ull;
     char area[96];
     local_area(area, sizeof area);
-    if (strcmp(area, "MainField")) return;
+    bool in_trial = !strcmp(area, "AocField");
+    if (strcmp(area, "MainField") && !in_trial) return;
     uint64_t pi = player_info_ptr();
     if (!pi) return;
     const float *me = (const float *)(uintptr_t)(pi + 0x88);
@@ -1096,8 +1104,13 @@ static void enemies_frame(Cpu *c) {
                 LOG("[coop] enemy %s %u: apart here: life %d -> %d (the knock-apart hit here: not sent)\n", e->name,
                     e->hash, e->last, life);
             } else if (life < e->last && !stal_loop) {
-                e->own += (uint32_t)(e->last - life);
+                int32_t dealt = e->last - life;
+                e->own += (uint32_t)dealt;
                 e->hurt_ns = now;
+                if (!e->animal && !stal_body_name(e->name)) {
+                    trial_note_damage((int)dealt);
+                    if (life <= 0 && prev_life > 0) trial_note_kill();
+                }
                 if (e->following) e->react_ns = now;  // (HITREACT, enemy_follow: the owner's reaction starts again)
                 LOG("[coop] enemy %s %u hit here: life %d -> %d (own damage %u)\n", e->name, e->hash, e->last, life,
                     e->own);

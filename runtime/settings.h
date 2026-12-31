@@ -486,6 +486,10 @@ typedef struct {
     bool coop_share_buffs;  // (#192) host: share food/elixir status effects (only with shared inventory; off by default)
     bool coop_shared_story;  // (111) host: shared cutscenes (on by default; off: each player sees their own)
     bool coop_player_damage; // (111) host: players can hurt each other (on by default)
+    bool coop_pvp_lethal;    // (TRIAL) host: allow friendly fire to down teammates instead of stopping at 1/4 heart
+    bool coop_trial_mode;    // (TRIAL) host: Trial of the Sword co-op rules (synced floor warps, next-floor respawn, team wipe, per-player loot)
+    int coop_trial_scoreboard; // (TRIAL) LAN scoreboard HUD: 0 Off, 1 Auto (in Trial, default), 2 Always
+    bool coop_trial_fair_stats; // (TRIAL) host: ensure runes, paraglider and >=13 hearts on Trial quick-launch
     int split_audio;     // (coop-splitaudio) split screen player 2's sound: SPLIT_AUDIO_* (runtime/split_audio.h), 0 off
     char split_audio_device[128];  // its output device with SPLIT_AUDIO_DEVICE (UTF-8 name; "": the default)
     int split_audio34[2];             // (#173) the same for the players 3 and 4 (runtime/split_player.h)

@@ -81,6 +81,10 @@ Settings g_settings = {
     .coop_share_buffs = false,
     .coop_shared_story = true,
     .coop_player_damage = true,
+    .coop_pvp_lethal = false,
+    .coop_trial_mode = true,
+    .coop_trial_scoreboard = 1,
+    .coop_trial_fair_stats = true,
     .split_pad = 1,
     .split_map_zoom = 1,
     .split_share_settings = 1,
@@ -1186,6 +1190,10 @@ void settings_load(void) {
         else if (!strcmp(key, "coop_share_buffs")) g_settings.coop_share_buffs = atoi(val) != 0;
         else if (!strcmp(key, "coop_shared_story")) g_settings.coop_shared_story = atoi(val) != 0;
         else if (!strcmp(key, "coop_player_damage")) g_settings.coop_player_damage = atoi(val) != 0;
+        else if (!strcmp(key, "coop_pvp_lethal")) g_settings.coop_pvp_lethal = atoi(val) != 0;
+        else if (!strcmp(key, "coop_trial_mode")) g_settings.coop_trial_mode = atoi(val) != 0;
+        else if (!strcmp(key, "coop_trial_scoreboard")) { int v = atoi(val); g_settings.coop_trial_scoreboard = v >= 0 && v <= 2 ? v : 1; }
+        else if (!strcmp(key, "coop_trial_fair_stats")) g_settings.coop_trial_fair_stats = atoi(val) != 0;
         else if (!strcmp(key, "coop_tint")) g_settings.coop_tint = atoi(val) >= 0 && atoi(val) < 8 ? atoi(val) : 0;
         else if (!strcmp(key, "split_audio")) g_settings.split_audio = atoi(val) >= 0 && atoi(val) <= 2 ? atoi(val) : 0;
         else if (!strncmp(key, "split_audio_device", 18) && (key[18] == '3' || key[18] == '4') && !key[19])  // (#173)
@@ -1733,6 +1741,10 @@ bool settings_save_to(const char *path) {
     fprintf(f, "coop_share_buffs = %d\n", g_settings.coop_share_buffs ? 1 : 0);
     fprintf(f, "coop_shared_story = %d\n", g_settings.coop_shared_story ? 1 : 0);
     fprintf(f, "coop_player_damage = %d\n", g_settings.coop_player_damage ? 1 : 0);
+    fprintf(f, "coop_pvp_lethal = %d\n", g_settings.coop_pvp_lethal ? 1 : 0);
+    fprintf(f, "coop_trial_mode = %d\n", g_settings.coop_trial_mode ? 1 : 0);
+    fprintf(f, "coop_trial_scoreboard = %d\n", g_settings.coop_trial_scoreboard);
+    fprintf(f, "coop_trial_fair_stats = %d\n", g_settings.coop_trial_fair_stats ? 1 : 0);
     fprintf(f, "split_audio = %d\n", g_settings.split_audio);
     fprintf(f, "split_layout = %d\nsplit_pad = %d\nsplit_pad1 = %d\nsplit_windows = %d\n", g_settings.split_layout,
             g_settings.split_pad, g_settings.split_pad1, g_settings.split_windows);

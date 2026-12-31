@@ -100,24 +100,34 @@ if [[ -n "$ROMFS" && -d "$ROMFS/extracted/romfs" ]]; then
     ROMFS="$ROMFS/extracted/romfs"
 elif [[ -n "$ROMFS" && -d "$ROMFS/romfs" ]]; then
     ROMFS="$ROMFS/romfs"
+elif [[ -n "$ROMFS" && -f "$ROMFS/extracted/nup.txt" ]]; then
+    ROMFS="$ROMFS/extracted"
 fi
+
+has_game_files() {
+    [[ -n "$1" ]] && ([[ -f "$1/Pack/TitleBG.pack" ]] || [[ -f "$1/nup.txt" ]] || [[ -f "$1" && "$1" == *.nup ]])
+}
 
 if [[ -z "$ROMFS" ]]; then
     for candidate in \
         "$GAME_DIR/extracted/romfs" \
+        "$GAME_DIR/extracted" \
         "$COOP_DIR/upstream/extracted/romfs" \
+        "$COOP_DIR/upstream/extracted" \
         "$COOP_DIR/upstream-avatar/extracted/romfs" \
         "$XDG_SW/extracted/romfs" \
-        "$XDG_DEFAULT/extracted/romfs"; do
-        if [[ -f "$candidate/Pack/TitleBG.pack" ]]; then
+        "$XDG_SW/extracted" \
+        "$XDG_DEFAULT/extracted/romfs" \
+        "$XDG_DEFAULT/extracted"; do
+        if has_game_files "$candidate"; then
             ROMFS="$candidate"
             break
         fi
     done
 fi
 
-if [[ -z "$ROMFS" || ! -f "$ROMFS/Pack/TitleBG.pack" ]]; then
-    echo "Error: No game files found (looked for Pack/TitleBG.pack under extracted/romfs)." >&2
+if ! has_game_files "$ROMFS"; then
+    echo "Error: No game files found (looked for extracted/romfs/Pack/TitleBG.pack or extracted/nup.txt)." >&2
     echo "Put your extracted/ folder next to the source (see docs/coop-linux.md), or pass --game /path/to/extracted/romfs." >&2
     exit 1
 fi
@@ -169,11 +179,18 @@ find_or_create_python() {
     elif [[ -f "$venv/Scripts/python.exe" && ! -x "$venv/bin/python" ]]; then
         venv="$COOP_DIR/tools-ext/oead-venv-linux"
     fi
+    local py_base="python3"
+    for cand in python3.12 python3.13 python3.11 "$HOME/.local/share/uv/python/cpython-3.12-linux-x86_64-gnu/bin/python3"; do
+        if command -v "$cand" >/dev/null 2>&1 || [[ -x "$cand" ]]; then
+            py_base="$cand"
+            break
+        fi
+    done
     local py="$venv/bin/python"
     if [[ ! -x "$py" ]]; then
-        echo "Creating Python environment at $venv..." >&2
+        echo "Creating Python environment at $venv ($py_base)..." >&2
         mkdir -p "$(dirname "$venv")"
-        python3 -m venv "$venv"
+        "$py_base" -m venv "$venv"
     fi
     if ! "$py" -c "import importlib.metadata; assert importlib.metadata.version('oead') == '1.3.0'" >/dev/null 2>&1; then
         echo "Installing oead==1.3.0 into $venv..." >&2

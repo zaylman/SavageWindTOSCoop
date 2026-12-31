@@ -54,15 +54,17 @@ def progress(pct, text=''):
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from astree_tables import write_tables
 from look_clips import GP_REL, anim_set_sizes, apply_deepmerge_sarc, bnp_deepmerge, enable_disabled_clips, find_anim_sets, _addres_anims
+import nup_reader
 
 GAME = r'C:\Savage Wind\extracted\romfs'
+NUP = None  # NupArchive when building straight from a .nup container (Savage Wind 0.7.3+)
 # (2026-11-20) Each avatar / puppet actor's own heap (ActorInfo instSize) x HEAP_SCALE. With 3 players the second
 # extra avatar's animation setup got a null block from its heap and host + guests crashed (a three-player rejoin test);
 # x2 passed. Cost ~2 MB per drawn avatar. COOP_HEAP_SCALE=1 restores the old sizes.
 # (2026-11-21) x2 still crashed the same way 3 times in the 11-20 evening play (avatar/armor/horse puppet created right
 # after a shrine load: AS node allocation from the actor's heap returned null): x3, and the horse puppets get it too.
 HEAP_SCALE = float(os.environ.get('COOP_HEAP_SCALE', '3'))
-OVERLAY_VERSION = '2026-12-22-carryballs'  # written to coop_overlay_version.txt; play_coop.ps1 expects the same text
+OVERLAY_VERSION = '2026-12-30-trial-mp'  # written to coop_overlay_version.txt; play_coop.ps1 expects the same text
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'local', 'overlay')
 
 
@@ -543,7 +545,7 @@ def make_pack(stole, player, name, link_model, player_as, profile=None, model_us
                 pu = str(aamp(rp, f'Actor/ActorLink/{real}.bxml').objects['LinkTarget'].params['PhysicsUser'].v)
                 print(f'look hair cloth: {name} uses {pu} from the look')
         else:
-            rp_path = os.path.join(GAME, 'Actor', 'Pack', f'{real}.sbactorpack')
+            rp_path = vanilla_file('Actor', 'Pack', f'{real}.sbactorpack')
             rp = oead.Sarc(oead.yaz0.decompress(open(rp_path, 'rb').read()))
         own_phys = (('CoopM_Default_Head' if look <= 1 else f'Coop{look}_Default_Head')
                     if is_mod_look else 'CoopV_Default_Head')
@@ -805,7 +807,7 @@ def swmm_hair_to_looks(look_specs):
             if not os.path.isdir(d) or os.path.isfile(dst):
                 continue
             LOOK_SRC_DIRS = [d]
-            game_raw = open(os.path.join(GAME, 'Actor', 'Pack', f'{real}.sbactorpack'), 'rb').read()
+            game_raw = open(vanilla_file('Actor', 'Pack', f'{real}.sbactorpack'), 'rb').read()
             raw = _hair_from_merged(real, game_raw)
             if raw is None:
                 continue
@@ -820,7 +822,7 @@ def swmm_hair_to_looks(look_specs):
 def look_hair_pack(real):
     """(2026-12-04, issue #30) The look's own hair actor pack (Armor_Default_Head) laid over the game's pack, plus any
     BNP deepmerge patches or loose Actor/Physics / Physics/Cloth overrides. Returns (oead.Sarc, is_custom)."""
-    game_path = os.path.join(GAME, 'Actor', 'Pack', f'{real}.sbactorpack')
+    game_path = vanilla_file('Actor', 'Pack', f'{real}.sbactorpack')
     game_raw = open(game_path, 'rb').read()
     pack_raw = game_raw
     custom = False
@@ -1205,6 +1207,15 @@ def modstab_layers(root):
     return layers
 
 
+def vanilla_file(*parts):
+    """Unmodded base-game file path, extracting on demand from .nup when NUP is active."""
+    if NUP is not None:
+        p = NUP.base_file(*parts)
+        if p:
+            return p
+    return os.path.join(GAME, *parts)
+
+
 def game_file(*parts):
     for layer_dir, skip_top, _label in MOD_LAYERS:
         if len(parts) == 1 and skip_top and is_ignored_top_file(parts[0]):
@@ -1212,11 +1223,14 @@ def game_file(*parts):
         m = os.path.join(layer_dir, *parts)
         if os.path.isfile(m) and not (m.endswith('.pack') and not pack_file_ok(m)):  # (#69: a stub .pack)
             return m
-    return os.path.join(GAME, *parts)
+    return vanilla_file(*parts)
 
 
 def pack_names():
-    names = set(os.listdir(os.path.join(GAME, 'Actor', 'Pack')))
+    if NUP is not None:
+        names = set(NUP.list_dir('Actor', 'Pack'))
+    else:
+        names = set(os.listdir(os.path.join(GAME, 'Actor', 'Pack')))
     for layer_dir, _skip_top, _label in MOD_LAYERS:
         ap = os.path.join(layer_dir, 'Actor', 'Pack')
         if os.path.isdir(ap):
@@ -1280,7 +1294,7 @@ def mod_glider(layer_dir):
     game's, else None."""
     if os.environ.get('SAVAGEWIND_COOP_LOOKGLIDER') == '0':
         return None
-    tb = os.path.join(GAME, 'Pack', 'TitleBG.pack')
+    tb = vanilla_file('Pack', 'TitleBG.pack')
     if not os.path.isfile(tb):
         return None
     gs = oead.Sarc(open(tb, 'rb').read())
@@ -1397,7 +1411,7 @@ def look_gp_patch(layer_dir, name):
     pd = os.path.join(layer_dir, 'Pack')
     if not os.path.isdir(pd):
         return None
-    game_tb = oead.Sarc(open(os.path.join(GAME, 'Pack', 'TitleBG.pack'), 'rb').read())
+    game_tb = oead.Sarc(open(vanilla_file('Pack', 'TitleBG.pack'), 'rb').read())
     game_raw = bytes(game_tb.get_file(GP_REL).data)
     game_gp = game_player_pack()
     for f in sorted(os.listdir(pd)):
@@ -1628,7 +1642,7 @@ def swmm_convert_look_dir(d, option=False):
     # UKMM splits a pack into its files: Linkle's body (Model/Link), underwear and paraglider came out as loose models,
     # but the game (and the look builder) read them from Pack/TitleBG.pack. Put them back into a copy of the game's
     # pack, as the mod's original package has it (seen 2026-12-06: loose only, the player stayed Link).
-    tb_game = os.path.join(GAME, 'Pack', 'TitleBG.pack')
+    tb_game = vanilla_file('Pack', 'TitleBG.pack')
     tb_mod = os.path.join(d, 'Pack', 'TitleBG.pack')
     # (not for a SWMM option: laid over the look, a whole copy of the game's pack put the game's Link back; an option
     # keeps its models loose, which the look builder reads too)
@@ -1782,7 +1796,7 @@ def _swmm_look_from_merged(d, others, merged, icons=True):
             loose.append(r)
     inner = []
     mtb, tb_mod = os.path.join(merged, 'Pack', 'TitleBG.pack'), os.path.join(d, 'Pack', 'TitleBG.pack')
-    tb_game = os.path.join(GAME, 'Pack', 'TitleBG.pack')
+    tb_game = vanilla_file('Pack', 'TitleBG.pack')
     if os.path.isfile(mtb) and os.path.isfile(tb_game):
         try:
             ms = oead.Sarc(open(mtb, 'rb').read())
@@ -1829,7 +1843,7 @@ PATCHPACK = os.environ.get('SAVAGEWIND_COOP_PATCHPACK', '1') != '0'
 def _patch_actorpack(src, rel):
     """The game's actor pack of the same name with the look pack's entries laid over it, or None (no game pack, the
     look's pack already has every entry, or not a pack)."""
-    game_path = os.path.join(GAME, 'Actor', 'Pack', rel.rsplit('/', 1)[-1])
+    game_path = vanilla_file('Actor', 'Pack', rel.rsplit('/', 1)[-1])
     if not os.path.isfile(game_path):
         return None
     try:
@@ -1887,7 +1901,7 @@ def _option_gp_deepmerge(name, out, opts):
         s = oead.Sarc(open(tb, 'rb').read())
         g = s.get_file(GP_REL)
         gp_raw = bytes(g.data) if g is not None else bytes(
-            oead.Sarc(open(os.path.join(GAME, 'Pack', 'TitleBG.pack'), 'rb').read()).get_file(GP_REL).data)
+            oead.Sarc(open(vanilla_file('Pack', 'TitleBG.pack'), 'rb').read()).get_file(GP_REL).data)
         new_gp, done = apply_deepmerge_sarc(gp_raw, dm, pre)
         if new_gp is None:
             print(f'look {name}: WARNING: its options\' animation patches matched no file; not applied')
@@ -1980,7 +1994,7 @@ def look_option_new_models(name, opt_dirs, seen_dirs):
     # (#119) models the game keeps inside TitleBG.pack (the paraglider Item_Parastole2) are not new either: a look's
     # copy of them goes into the look's own pack (LOOKGLIDERPACK), not into the world
     try:
-        packed = {f.name for f in oead.Sarc(open(os.path.join(GAME, 'Pack', 'TitleBG.pack'), 'rb').read()).get_files()
+        packed = {f.name for f in oead.Sarc(open(vanilla_file('Pack', 'TitleBG.pack'), 'rb').read()).get_files()
                   if f.name.startswith('Model/')}
     except Exception:
         packed = set()
@@ -2151,16 +2165,16 @@ _GAME_PLAYER_PACK = []
 def game_player_pack():
     """The game's own GameROMPlayer actor pack (oead.Sarc, from its TitleBG.pack), read once."""
     if not _GAME_PLAYER_PACK:
-        tb = oead.Sarc(open(os.path.join(GAME, 'Pack', 'TitleBG.pack'), 'rb').read())
+        tb = oead.Sarc(open(vanilla_file('Pack', 'TitleBG.pack'), 'rb').read())
         _GAME_PLAYER_PACK.append(oead.Sarc(unyaz(tb.get_file('Actor/Pack/GameROMPlayer.sbactorpack').data)))
     return _GAME_PLAYER_PACK[0]
 
 
 def _vanilla_player_anim():
-    p = os.path.join(GAME, 'Model', 'Player_Animation.sbfres')
+    p = vanilla_file('Model', 'Player_Animation.sbfres')
     if os.path.isfile(p):
         return open(p, 'rb').read()
-    tb = os.path.join(GAME, 'Pack', 'TitleBG.pack')
+    tb = vanilla_file('Pack', 'TitleBG.pack')
     if os.path.isfile(tb):
         f = oead.Sarc(open(tb, 'rb').read()).get_file('Model/Player_Animation.sbfres')
         if f is not None:
@@ -2595,7 +2609,11 @@ WORLD_PACKS_OWN_LOW = set()  # the world mods' own files (plain names): never pu
 
 def aoc_game_file(*parts):
     """The game's own add-on content file (e.g. Pack/AocMainField.pack): <extracted>/aoc1/<parts> on this layout,
-    <extracted>/aoc1/romfs/<parts> on others; aoc2 too. None when not found."""
+    <extracted>/aoc1/romfs/<parts> on others; aoc2 too; or from a .nup container. None when not found."""
+    if NUP is not None:
+        p = NUP.aoc_file(*parts)
+        if p:
+            return p
     root = os.path.dirname(GAME.rstrip('/\\'))
     for aoc in ('aoc1', 'aoc2'):
         for sub in ((), ('romfs',)):
@@ -2767,7 +2785,7 @@ def write_mod_quests(out):
             return None
     qrel = ('Quest', 'QuestProduct.sbquestpack')
     inner = 'Quest/QuestProduct.sbquestpack'
-    game = load(os.path.join(GAME, 'Pack', 'TitleBG.pack'), inner)
+    game = load(vanilla_file('Pack', 'TitleBG.pack'), inner)
     if game is None:
         return
     mod = None
@@ -3257,14 +3275,16 @@ def armor_dye_files(args):
     import armor_dye
     t0 = time.time()
     mdir = os.path.join(GAME, 'Model')
-    stems = sorted(f[:-7] for f in os.listdir(mdir) if f.endswith('.sbfres') and not f.endswith('.Tex.sbfres')
+    mfiles = NUP.list_dir('Model') if NUP is not None else os.listdir(mdir)
+    stems = sorted(f[:-7] for f in mfiles if f.endswith('.sbfres') and not f.endswith('.Tex.sbfres')
                    and dye_wanted(f[:-7], twilight, alldye))
     done, skipped, paths, parts_of = [], [], [], {}
     for stem in stems:
         model = game_file('Model', stem + '.sbfres')
         tex = game_file('Model', stem + '.Tex.sbfres')
-        game = os.path.join(mdir, stem + '.sbfres')
-        if os.path.normcase(model) != os.path.normcase(game) or os.path.normcase(tex) != os.path.normcase(game[:-7] + '.Tex.sbfres'):
+        game = vanilla_file('Model', stem + '.sbfres')
+        game_tex = vanilla_file('Model', stem + '.Tex.sbfres')
+        if os.path.normcase(model) != os.path.normcase(game) or os.path.normcase(tex) != os.path.normcase(game_tex):
             print(f'dye: {stem} comes from a mod; left as it is')
             continue
         if not os.path.isfile(tex):
@@ -3363,7 +3383,8 @@ def _armor_actors():
         return _ARMOR_ACTORS
     import armor_dye
     pdir = os.path.join(GAME, 'Actor', 'Pack')
-    for f in sorted(os.listdir(pdir)):
+    pfiles = NUP.list_dir('Actor', 'Pack') if NUP is not None else os.listdir(pdir)
+    for f in sorted(pfiles):
         if not (f.startswith('Armor_') and f.endswith('.sbactorpack')) or f.startswith('Armor_Default'):
             continue
         name = f[:-len('.sbactorpack')]
@@ -3371,7 +3392,7 @@ def _armor_actors():
         if not m:
             continue
         try:
-            pack = oead.Sarc(unyaz(open(os.path.join(pdir, f), 'rb').read()))
+            pack = oead.Sarc(unyaz(open(vanilla_file('Actor', 'Pack', f), 'rb').read()))
             t = aamp(pack, f'Actor/ActorLink/{name}.bxml').objects['LinkTarget']
             mu = str(t.params['ModelUser'].v)
             ml = aamp(pack, f'Actor/ModelList/{mu}.bmodellist')
@@ -3408,7 +3429,7 @@ def armor_dye_actors(parts_of, pack_dir=None, skip_done=False):
         else:
             src = game_file('Actor', 'Pack', name + '.sbactorpack')
             dst = os.path.join(OUT, 'Actor', 'Pack', name + '.sbactorpack')
-            if os.path.normcase(src) != os.path.normcase(os.path.join(GAME, 'Actor', 'Pack', name + '.sbactorpack')):
+            if os.path.normcase(src) != os.path.normcase(vanilla_file('Actor', 'Pack', name + '.sbactorpack')):
                 print(f'dye: {name} comes from a mod; its actor left as it is')
                 continue
             if skip_done and os.path.isfile(dst):
@@ -3895,7 +3916,11 @@ def main():
     split_mods = bool(args.look) or args.split_mods or bool(args.mods) or bool(args.mods_root) or bool(args.world_mod)
     LOOKS_ONLY = args.looks_only or os.environ.get('SAVAGEWIND_COOP_LOOKSONLY') == '1' or split_mods
     progress(1, 'reading the game files')
+    global NUP
     GAME, OUT = args.game, args.out
+    NUP = nup_reader.open_from_game_arg(GAME, os.path.join(OUT, '.nup_cache'))
+    if NUP is not None:
+        print(f'nup: reading game files directly from .nup ({len(NUP.base_index)} base, {len(NUP.aoc_index)} DLC entries)')
     MOD_LAYERS = []
     seen_dirs = set()
     mods_off = os.environ.get('SAVAGEWIND_COOP_MODS') == '0'
@@ -4077,16 +4102,16 @@ def main():
     ELINK_WEAPONS = not args.no_weapon_elink
     AVATAR_PHYSICS = avatar_physics()
     HORSE_BODY_PHYSICS = horse_body_physics()
-    vanilla_title = oead.Sarc(open(os.path.join(GAME, 'Pack', 'TitleBG.pack'), 'rb').read())
+    vanilla_title = oead.Sarc(open(vanilla_file('Pack', 'TitleBG.pack'), 'rb').read())
     vanilla_player = oead.Sarc(oead.yaz0.decompress(bytes(vanilla_title.get_file('Actor/Pack/GameROMPlayer.sbactorpack').data)))
     mod_player = vanilla_player
     if MOD_LAYERS:
         loose_gp = game_file('Actor', 'Pack', 'GameROMPlayer.sbactorpack')
-        if os.path.isfile(loose_gp) and os.path.normcase(loose_gp) != os.path.normcase(os.path.join(GAME, 'Actor', 'Pack', 'GameROMPlayer.sbactorpack')):
+        if os.path.isfile(loose_gp) and os.path.normcase(loose_gp) != os.path.normcase(vanilla_file('Actor', 'Pack', 'GameROMPlayer.sbactorpack')):
             mod_player = oead.Sarc(oead.yaz0.decompress(open(loose_gp, 'rb').read()))
         else:
             mod_tb = game_file('Pack', 'TitleBG.pack')
-            if os.path.normcase(mod_tb) != os.path.normcase(os.path.join(GAME, 'Pack', 'TitleBG.pack')):
+            if os.path.normcase(mod_tb) != os.path.normcase(vanilla_file('Pack', 'TitleBG.pack')):
                 mf = oead.Sarc(open(mod_tb, 'rb').read()).get_file('Actor/Pack/GameROMPlayer.sbactorpack')
                 if mf is not None:
                     mod_player = oead.Sarc(oead.yaz0.decompress(bytes(mf.data)))
@@ -4218,6 +4243,27 @@ def main():
     with open(os.path.join(OUT, 'coop_warp_points.txt'), 'w') as f:
         f.write('\n'.join(warp_pts) + '\n')
     print(f'warp points: {len(warp_pts)}')
+    # (TRIAL) Trial of the Sword (AocField) room StartPos table: "<section> <PosName> x y z" for runtime/coop/trial.inc
+    trial_floors = []
+    try:
+        aoc_static = aoc_game_file('Map', 'AocField', 'Static.smubin')
+        if aoc_static:
+            st = oead.byml.from_binary(oead.yaz0.decompress(open(aoc_static, 'rb').read()))
+            for e in st.get('StartPos', []):
+                if 'PosName' not in e or 'Translate' not in e:
+                    continue
+                pn, t = str(e['PosName']), e['Translate']
+                x, y, z = float(t['X']), float(t['Y']), float(t['Z'])
+                col = max(0, min(9, int((x + 5000.0) // 1000.0)))
+                row = max(1, min(8, int((z + 4000.0) // 1000.0) + 1))
+                sec = f'{chr(ord("A") + col)}-{row}'
+                if re.match(r'^[A-Za-z0-9_]+$', pn):
+                    trial_floors.append(f'{sec} {pn} {x:.2f} {y:.2f} {z:.2f}')
+    except (KeyError, ValueError, TypeError, RuntimeError, OSError, AttributeError) as ex:
+        print(f'trial floors: not read ({ex})')
+    with open(os.path.join(OUT, 'coop_trial_floors.txt'), 'w') as f:
+        f.write('\n'.join(trial_floors) + '\n')
+    print(f'trial floors: {len(trial_floors)}')
     # Carried props (protocol 21: remote bombs, barrels, pots, rocks carried overhead)
     carried_props = [
         ('Dm_CoopW_RemoteBomb', ('Item_RemoteBomb', 'Item_RemoteBomb')),

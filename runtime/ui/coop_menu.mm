@@ -41,6 +41,7 @@ extern "C" {
 #include "../coop_steam.h"
 #include "../coop_dish.h"
 #include "../coop_tpbuddy.h"
+#include "../coop_trial.h"
 #include "../coop_voice.h"
 #include "../input_bind.h"
 #include "../game_place.h"
@@ -76,6 +77,10 @@ enum {
     // one row for setup and lobby
     R_SPLIT_NAME2, R_SPLIT_NAME3, R_SPLIT_NAME4, R_SPLIT_AUDIO3, R_SPLIT_AUDIO4, R_SPLIT_DEVICE3, R_SPLIT_DEVICE4,
     R_SPLIT_MUSIC2, R_SPLIT_MUSIC3, R_SPLIT_MUSIC4,
+    // (TRIAL) Trial of the Sword multiplayer sub-menu & LAN scoreboard controls
+    R_SUB_TRIAL, R_SUB_TRIAL_L,
+    R_TRIAL_STATUS, R_TRIAL_START_1, R_TRIAL_START_2, R_TRIAL_START_3, R_TRIAL_SYNC,
+    R_TRIAL_MODE, R_TRIAL_FAIR, R_TRIAL_BOARD, R_PVP_LETHAL, R_TRIAL_RESET,
     R_COUNT
 };
 
@@ -99,6 +104,8 @@ const CoopMenuRow k_rows[] = {
      "Names above players, the partner arrow, outlines, map markers."},
     {R_SUB_OPTS, COOP_PAGE_SETUP, COOP_ROW_BUTTON, "Game rules",
      "Host: enemy life, deaths and respawn, rest, sharing, cutscenes, player damage."},
+    {R_SUB_TRIAL, COOP_PAGE_SETUP, COOP_ROW_BUTTON, "Trial of the Sword",
+     "6-player Trial of the Sword quick-launch, synced floor warps, scaling, friendly fire and LAN scoreboard."},
     {R_SUB_VOICE, COOP_PAGE_SETUP, COOP_ROW_BUTTON, "Voice chat",
      "Talk with nearby players: on/off, talk mode, range, volume, microphone."},
     {R_SUB_SPLIT, COOP_PAGE_SETUP, COOP_ROW_BUTTON, "Split screen",
@@ -335,6 +342,29 @@ const CoopMenuRow k_rows[] = {
      "Host: enemy life, deaths and respawn, rest, sharing, cutscenes, player damage."},
     {R_SUB_VOICE_L, COOP_PAGE_LOBBY, COOP_ROW_BUTTON, "Voice chat",
      "Talk with nearby players: on/off, talk mode, range, volume, microphone."},
+    {R_SUB_TRIAL_L, COOP_PAGE_LOBBY, COOP_ROW_BUTTON, "Trial of the Sword",
+     "6-player Trial of the Sword quick-launch, synced floor warps, scaling, friendly fire and LAN scoreboard."},
+
+    {R_TRIAL_STATUS, COOP_PAGE_TRIAL, COOP_ROW_BUTTON, "Trial status",
+     "Current Trial of the Sword co-op status."},
+    {R_TRIAL_START_1, COOP_PAGE_TRIAL, COOP_ROW_BUTTON, "Start Beginning Trials",
+     "Host: strips Trial gear and warps all connected players straight to Floor 1 of the Beginning Trials."},
+    {R_TRIAL_START_2, COOP_PAGE_TRIAL, COOP_ROW_BUTTON, "Start Middle Trials",
+     "Host: strips Trial gear and warps all connected players straight to Floor 1 of the Middle Trials."},
+    {R_TRIAL_START_3, COOP_PAGE_TRIAL, COOP_ROW_BUTTON, "Start Final Trials",
+     "Host: strips Trial gear and warps all connected players straight to Floor 1 of the Final Trials."},
+    {R_TRIAL_SYNC, COOP_PAGE_TRIAL, COOP_ROW_BUTTON, "Sync squad to my floor",
+     "Host: revives spectating players and warps everyone to your current Trial floor."},
+    {R_TRIAL_MODE, COOP_PAGE_TRIAL, COOP_ROW_TOGGLE, "Trial mode rules",
+     "Host: synced floor warps, per-player loot, bleed-out spectate + next-floor respawn, team-wipe restart, and extra-enemy portal gate."},
+    {R_TRIAL_FAIR, COOP_PAGE_TRIAL, COOP_ROW_TOGGLE, "Fair quick-launch stats",
+     "Host: ensures base runes, Paraglider and at least 13 hearts + 2 stamina wheels when launching a Trial (so fresh saves can play)."},
+    {R_TRIAL_BOARD, COOP_PAGE_TRIAL, COOP_ROW_CHOICE, "LAN scoreboard",
+     "Shows the live player scoreboard (kills, revives, downs, damage) and Trial floor status."},
+    {R_PVP_LETHAL, COOP_PAGE_TRIAL, COOP_ROW_TOGGLE, "Lethal friendly fire",
+     "Host: allows friendly fire hits to down teammates into the revive window instead of stopping at 1/4 heart."},
+    {R_TRIAL_RESET, COOP_PAGE_TRIAL, COOP_ROW_BUTTON, "Reset scoreboard",
+     "Host: resets kills, revives, downs and damage for everyone."},
     {R_SUB_SPLIT_L, COOP_PAGE_LOBBY, COOP_ROW_BUTTON, "Split screen",
      "Play on this PC: layout, controllers, sound."},
     {R_REFRESH, COOP_PAGE_LOBBY, COOP_ROW_BUTTON, "Refresh", "Updates the names here (they do not change by themselves)."},
@@ -684,6 +714,7 @@ extern "C" int coop_menu_target(int id) {
     case R_SUB_PLAYER: case R_SUB_PLAYER_L: return COOP_PAGE_PLAYER;
     case R_SUB_MARKS: case R_SUB_MARKS_L: return COOP_PAGE_MARKS;
     case R_SUB_VOICE: case R_SUB_VOICE_L: return COOP_PAGE_VOICE;
+    case R_SUB_TRIAL: case R_SUB_TRIAL_L: return COOP_PAGE_TRIAL;
     case R_SUB_DISH: return COOP_PAGE_DISH;
     }
     return COOP_PAGE_SETUP;
@@ -792,6 +823,8 @@ extern "C" int coop_menu_count(int id) {
     if (share_prog_row(id) || share_upgrades_row(id) || share_inv_row(id) || share_rupees_row(id) || share_buffs_row(id) || story_row(id) || pvp_row(id)) return 2;
     if (look_row(id)) return look_count();
     if (id == R_VOICE || id == R_VOICE_MODE || id == R_VOICE_AGC) return 2;
+    if (id == R_TRIAL_MODE || id == R_TRIAL_FAIR || id == R_PVP_LETHAL) return 2;
+    if (id == R_TRIAL_BOARD) return 3;
     if (id == R_VOICE_RANGE) return COOP_VOICE_RANGE_COUNT;
     if (id == R_VOICE_VOL) return VOICE_VOL_COUNT;
     if (id == R_VOICE_MIC) return mic_count();
@@ -904,6 +937,10 @@ extern "C" int coop_menu_get(int id) {
     if (id == R_VOICE_VOL) return voice_vol_index(g_settings.coop_voice_volume);
     if (id == R_VOICE_AGC) return g_settings.coop_voice_agc ? 1 : 0;
     if (id == R_VOICE_MIC) { int k = mic_index(); return k >= 0 ? k : mic_count() - 1; }
+    if (id == R_TRIAL_MODE) return g_settings.coop_trial_mode ? 1 : 0;
+    if (id == R_TRIAL_FAIR) return g_settings.coop_trial_fair_stats ? 1 : 0;
+    if (id == R_TRIAL_BOARD) return g_settings.coop_trial_scoreboard >= 0 && g_settings.coop_trial_scoreboard <= 2 ? g_settings.coop_trial_scoreboard : 1;
+    if (id == R_PVP_LETHAL) return (ehp_guest() ? coop_trial_pvp_lethal_active() : g_settings.coop_pvp_lethal) ? 1 : 0;
     return 0;
 }
 
@@ -989,6 +1026,10 @@ extern "C" void coop_menu_set(int id, int v) {
     if (share_buffs_row(id) && !ehp_guest()) g_settings.coop_share_buffs = v != 0, coop_net_set_share_buffs(v != 0);
     if (story_row(id) && !ehp_guest()) g_settings.coop_shared_story = v != 0, coop_net_set_shared_story(v != 0);
     if (pvp_row(id) && !ehp_guest()) g_settings.coop_player_damage = v != 0, coop_net_set_player_damage(v != 0);
+    if (id == R_TRIAL_MODE && !ehp_guest()) g_settings.coop_trial_mode = v != 0;
+    if (id == R_TRIAL_FAIR && !ehp_guest()) g_settings.coop_trial_fair_stats = v != 0;
+    if (id == R_TRIAL_BOARD && v >= 0 && v <= 2) g_settings.coop_trial_scoreboard = v;
+    if (id == R_PVP_LETHAL && !ehp_guest()) g_settings.coop_pvp_lethal = v != 0;
     if (look_row(id) && v >= 0 && v < look_count() && v != g_settings.coop_look) g_settings.coop_look = v, settings_save();
     if (id == R_VOICE) g_settings.coop_voice = v != 0;
     if (id == R_VOICE_MODE && (v == 0 || v == 1)) g_settings.coop_voice_mode = v;
@@ -1033,6 +1074,12 @@ extern "C" bool coop_menu_off(int id, int) {
     if (share_inv_row(id)) return ehp_guest() || (id == R_SHARE_INV && g_settings.coop_mode == COOP_MODE_JOIN);
     if (story_row(id)) return ehp_guest() || (id == R_STORY && g_settings.coop_mode == COOP_MODE_JOIN);
     if (pvp_row(id)) return ehp_guest() || (id == R_PVP && g_settings.coop_mode == COOP_MODE_JOIN);
+    if (id == R_TRIAL_START_1 || id == R_TRIAL_START_2 || id == R_TRIAL_START_3 || id == R_TRIAL_RESET)
+        return !coop_net_on() || !coop_net_is_host();
+    if (id == R_TRIAL_SYNC) return !coop_net_on() || !coop_net_is_host() || !coop_trial_in_aocfield();
+    if (id == R_TRIAL_MODE || id == R_TRIAL_FAIR || id == R_PVP_LETHAL)
+        return ehp_guest() || (!coop_net_on() && g_settings.coop_mode == COOP_MODE_JOIN);
+    if (id == R_TRIAL_STATUS) return true;
     if (extra_row(id)) return ehp_guest() || (id == R_EXTRA && g_settings.coop_mode == COOP_MODE_JOIN);  // (only the host's game makes them)
     if (liveworld_row(id)) return ehp_guest() || (id == R_LIVEWORLD && g_settings.coop_mode == COOP_MODE_JOIN);
     if (hostsave_row(id)) return ehp_guest() || (id == R_HOSTSAVE && g_settings.coop_mode == COOP_MODE_JOIN);
@@ -1120,7 +1167,16 @@ extern "C" const char *coop_menu_label(int id, int v) {
     case R_DISH_PICK: return v >= 0 && v < g_ndishes ? items_dish_name(g_dishes[v].name) : "";
     case R_SUB_ONLINE: case R_SUB_SPLIT: case R_SUB_OPTS: case R_SUB_DISH: case R_SUB_SPLIT_L: case R_SUB_OPTS_L:
     case R_SUB_PLAYER: case R_SUB_MARKS: case R_SUB_VOICE: case R_SUB_PLAYER_L: case R_SUB_MARKS_L: case R_SUB_VOICE_L:
+    case R_SUB_TRIAL: case R_SUB_TRIAL_L:
         return tr("Open");
+    case R_TRIAL_STATUS: return coop_trial_status_text();
+    case R_TRIAL_START_1: case R_TRIAL_START_2: case R_TRIAL_START_3: return tr("Launch");
+    case R_TRIAL_SYNC: return tr("Sync");
+    case R_TRIAL_RESET: return tr("Reset");
+    case R_TRIAL_BOARD: {
+        static const char *const k_tb[3] = {"Off", "Auto (in Trial)", "Always"};
+        return tr(k_tb[v >= 0 && v <= 2 ? v : 1]);
+    }
     case R_DISH_GIVE: return tr("Give");
     case R_TP_GO: return tr("Go");
     case R_SAVE: return v >= 0 && v < (int)g_saves.size() ? save_label(g_saves[v].name) : "";
@@ -1474,7 +1530,13 @@ extern "C" int coop_menu_press(int id) {
     switch (id) {
     case R_SUB_ONLINE: case R_SUB_SPLIT: case R_SUB_OPTS: case R_SUB_DISH: case R_SUB_SPLIT_L: case R_SUB_OPTS_L:
     case R_SUB_PLAYER: case R_SUB_MARKS: case R_SUB_VOICE: case R_SUB_PLAYER_L: case R_SUB_MARKS_L: case R_SUB_VOICE_L:
+    case R_SUB_TRIAL: case R_SUB_TRIAL_L:
         return COOP_PRESS_SUBMENU;
+    case R_TRIAL_START_1: coop_trial_request_start(1); return COOP_PRESS_REDRAW;
+    case R_TRIAL_START_2: coop_trial_request_start(2); return COOP_PRESS_REDRAW;
+    case R_TRIAL_START_3: coop_trial_request_start(3); return COOP_PRESS_REDRAW;
+    case R_TRIAL_SYNC: coop_trial_request_sync_floor(); return COOP_PRESS_REDRAW;
+    case R_TRIAL_RESET: coop_trial_request_reset_scores(); return COOP_PRESS_REDRAW;
     case R_DISH_GIVE:
         if (g_ndishes) coop_dish_request(&g_dishes[g_dish]);
         return COOP_PRESS_REDRAW;
@@ -1829,8 +1891,8 @@ static void draw_coop_row(int id, bool &need_setup) {
 
 // ---- (COOPTABS, user 2026-12-05) The Co-op page's tabs: one section at a time. ZL / ZR (keyboard Z / C) or a click
 // switch them; L / R still go through the menu's pages. The tab is kept while the game runs.
-enum { CT_PLAY, CT_SPLIT, CT_PLAYER, CT_RULES, CT_MARKS, CT_VOICE, CT_COUNT };  // (the user's order)
-static const char *const k_coop_tabs[CT_COUNT] = {"Play", "Split screen", "Player", "Rules", "Markers", "Voice"};
+enum { CT_PLAY, CT_TRIAL, CT_SPLIT, CT_PLAYER, CT_RULES, CT_MARKS, CT_VOICE, CT_COUNT };  // (the user's order)
+static const char *const k_coop_tabs[CT_COUNT] = {"Play", "Trial", "Split screen", "Player", "Rules", "Markers", "Voice"};
 static int g_coop_tab;
 static bool g_hud_more;  // (Player tab: the HUD's parts shown)
 static bool coop_tab_on(int t) { return t >= 0 && t < CT_COUNT && (t != CT_SPLIT || split_menu_available()); }
@@ -1973,6 +2035,24 @@ extern "C" void coop_menu_draw(float scale, bool in_game) {
             }
         }
         break;
+    case CT_TRIAL:
+        opt_section("Trial of the Sword");
+        draw_coop_row(R_TRIAL_STATUS, need_setup);
+        draw_coop_row(R_TRIAL_START_1, need_setup);
+        draw_coop_row(R_TRIAL_START_2, need_setup);
+        draw_coop_row(R_TRIAL_START_3, need_setup);
+        draw_coop_row(R_TRIAL_SYNC, need_setup);
+        opt_section("Trial rules & scoreboard");
+        draw_coop_row(R_TRIAL_MODE, need_setup);
+        draw_coop_row(R_TRIAL_FAIR, need_setup);
+        draw_coop_row(R_TRIAL_BOARD, need_setup);
+        draw_coop_row(R_TRIAL_RESET, need_setup);
+        opt_section("6-player difficulty & PvP");
+        row2(R_EHP, R_EHP_L);
+        row2(R_EXTRA, R_EXTRA_L);
+        row2(R_PVP, R_PVP_L);
+        draw_coop_row(R_PVP_LETHAL, need_setup);
+        break;
     case CT_PLAYER:
         opt_section("Your player");
         row2(R_TINT, R_TINT_L);
@@ -2034,6 +2114,7 @@ extern "C" void coop_menu_draw(float scale, bool in_game) {
         row2(R_HOSTSAVE, R_HOSTSAVE_L);
         row2(R_EXTRA, R_EXTRA_L);
         row2(R_PVP, R_PVP_L);
+        draw_coop_row(R_PVP_LETHAL, need_setup);
         break;
     case CT_VOICE:
         opt_section("Voice chat");

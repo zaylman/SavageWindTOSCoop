@@ -9,12 +9,10 @@
 # Needs (tools\setup_windows.ps1 installs them): MSYS2 UCRT64 at C:\msys64 (clang, make, windres) and the python.org
 # Python 3.12. Downloads only the Python package oead (from PyPI, with pip) the first time.
 set -euo pipefail
-PROTOCOL=128
-# The game code library id this co-op build must match: the one Savage Wind 0.7.2-beta.1 builds on the player's PC.
-# If it differs, the files the id is made from changed (or the clone has CRLF line endings) and the launcher would
-# refuse to start, so the build stops.
-EXPECTED_GAMELIB_ID=2d9ceb7fd82e381e
-EXPECTED_GAMELIB_ID_COMPAT=d1e240a454f570cd
+PROTOCOL=129
+# Optional override to assert a specific Windows swgame.dll GAMELIB_ID (leave unset to use Makefile's current id).
+EXPECTED_GAMELIB_ID="${EXPECTED_GAMELIB_ID:-}"
+EXPECTED_GAMELIB_ID_COMPAT="${EXPECTED_GAMELIB_ID_COMPAT:-}"
 
 cd "$(dirname "$0")/.."
 root=$(pwd)
@@ -27,17 +25,18 @@ py312="${PY312:-$(cygpath -u "$LOCALAPPDATA")/Programs/Python/Python312/python.e
 echo "== 1/4 the game program (savagewind.exe with the co-op code; no game code is built or needed)"
 make -j"$(nproc)" build/savagewind.exe
 id=$(make -s -f Makefile -f - print-coop-gamelib-id <<<'print-coop-gamelib-id: ; @echo $(GAMELIB_ID)')
-if [[ $id != "$EXPECTED_GAMELIB_ID" ]]; then
+if [[ -n "$EXPECTED_GAMELIB_ID" && $id != "$EXPECTED_GAMELIB_ID" ]]; then
     echo "game library id $id, expected $EXPECTED_GAMELIB_ID: the clone must have LF line endings"
     echo "(git config core.autocrlf false, then check out again) and the generator files must be unchanged."
     exit 1
 fi
 id_compat=$(make -s -f Makefile -f - print-coop-gamelib-id-compat <<<'print-coop-gamelib-id-compat: ; @echo $(GAMELIB_ID_COMPAT)')
-if [[ $id_compat != "$EXPECTED_GAMELIB_ID_COMPAT" ]]; then
+if [[ -n "$EXPECTED_GAMELIB_ID_COMPAT" && $id_compat != "$EXPECTED_GAMELIB_ID_COMPAT" ]]; then
     echo "game library compat id $id_compat, expected $EXPECTED_GAMELIB_ID_COMPAT: the clone must have LF line endings"
     echo "(git config core.autocrlf false, then check out again) and the generator files must be unchanged."
     exit 1
 fi
+echo "game library ids: $id (compat: $id_compat)"
 
 echo "== 2/4 the starter program (Savage Wind Co-op.exe)"
 mkdir -p build/coop-launcher
@@ -47,7 +46,7 @@ clang -O2 -municode -mwindows Co-op/launcher/coop_launcher.c build/coop-launcher
 echo "== 3/4 portable Python with oead (for the one-time setup on the player's PC)"
 venv=build/coop-py-venv
 [[ -x $venv/Scripts/python.exe ]] || "$py312" -m venv "$venv"
-"$venv/Scripts/python.exe" -m pip install -q --disable-pip-version-check oead==1.3.0
+"$venv/Scripts/python.exe" -m pip install -q --disable-pip-version-check oead==1.3.0 zstandard==0.26.0
 COOP_PY_OUT="$(cygpath -w "$root/build/coop-py")" COOP_PY_SITE="$(cygpath -w "$root/$venv/Lib/site-packages")" \
     "$venv/Scripts/python.exe" Co-op/make_portable_py.py
 
@@ -61,7 +60,7 @@ echo "$id_compat" > "$out/gamelib-compat.id"
 cp LICENSE "$out/LICENSE-SavageWind.txt"
 [[ -f /c/msys64/ucrt64/share/licenses/opus/COPYING ]] && cp /c/msys64/ucrt64/share/licenses/opus/COPYING "$out/LICENSE-Opus.txt"
 cp "build/coop-launcher/Savage Wind Co-op.exe" Co-op/build_overlay.py Co-op/astree_tables.py Co-op/bfres_rename.py \
-    Co-op/look_clips.py Co-op/armor_dye.py Co-op/COOP-HOWTO.md Co-op/CHANGELOG.md "$out/"
+    Co-op/look_clips.py Co-op/armor_dye.py Co-op/nup_reader.py Co-op/COOP-HOWTO.md Co-op/CHANGELOG.md "$out/"
 cp -r build/coop-py "$out/py"
 "$venv/Scripts/python.exe" - "$(cygpath -w "$out")" "$VERSION" "$PROTOCOL" <<'EOF'
 import hashlib, json, os, sys

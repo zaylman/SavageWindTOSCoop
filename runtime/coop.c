@@ -594,6 +594,23 @@ static void memories_named(void);
 static int memories_story(const char *flow, const char *entry);
 static uint64_t memories_actor(Cpu *c, const char *flow, const char *entry, uint64_t def);
 
+// (TRIAL) Trial of the Sword multiplayer hooks used by earlier parts (coop/trial.inc)
+#define COOP_TRIAL_HOOKS 1
+#include "coop_trial.h"
+static bool trial_in_aocfield_now(void);
+static bool trial_mode_active(void);
+static bool trial_pvp_lethal_on(void);
+static bool trial_any_teammate_alive(void);
+static bool trial_find_alive_pos(float out[3], float *yaw_out);
+static void trial_note_damage(int dmg);
+static void trial_note_kill(void);
+static void trial_note_death(void);
+static void trial_note_revive(void);
+static void trial_note_pvp_hit(void);
+static void trial_on_downed_change(int state);
+static void trial_ev(Cpu *c, const uint8_t *data, int len, int origin);
+static void trial_score_ev(const uint8_t *data, int len, int origin);
+
 static void local_aim(Cpu *c, uint64_t pa, CoopState *s);  // (coop/aim.inc, called from avatar.inc)
 // (n4) Every other player's avatar drawn here now (the partner's first) and that player's newest state (fresh: under
 // 1 s old): coop/multi.inc rav_update, once a frame after the avatars; used by arrows.inc and enemies.inc.
@@ -601,6 +618,7 @@ struct RemoteAv { uint64_t actor; int pid; bool partner, fresh; CoopState rs; };
 static struct RemoteAv rav[COOP_MAX_PLAYERS];
 static int rav_n;
 #include "coop/player_state.inc"  // what is kept about one other player (rp)
+static PlayerState *multi_ctx[COOP_MAX_PLAYERS];  // (defined/used in coop/multi.inc & pvp.inc)
 static volatile int multi_in;  // (coop/multi.inc: the game thread is doing an extra player: rp points at them)
 // That work calls the game (astree_play_all...), and the game calls our hooks back on the same thread: there rp is the
 // right player. The hooks on other threads (their rp is the partner) skip these moments.
@@ -707,6 +725,7 @@ extern uint64_t input_buttons_now(void);  // (runtime/hle/input.c)
 #include "coop/dragon.inc"  // (129, DRAGONSYNC, #182) sky dragon wake sync across arrivals
 #include "coop/foodbuff.inc"  // (129, FOODBUFF, #192) optional shared food/elixir status effects
 #include "coop/hostsave.inc"  // (118, HOSTSAVE) "Host saves for everyone": the guests save / load along with the host
+#include "coop/trial.inc"     // (TRIAL) Trial of the Sword multiplayer mode + LAN scoreboard
 
 // The game draws its frames since it was started, or restarted, and its co-op session is back: a player may be added
 // (runtime/hle/input.c, Join with a controller)
@@ -878,6 +897,7 @@ void rt_coop_game_frame(void) {
         memories_frame(gc);
         rbscan_frame(gc);
         downed_frame(gc);
+        trial_frame(gc);
         sharedinv_frame(gc);
         rest_frame(gc);
         korok_frame(gc);  // (110, KOROKAPPEAR)

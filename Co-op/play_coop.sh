@@ -247,7 +247,7 @@ if [[ -d "$DATA_DIR" ]]; then
     fi
 fi
 
-# Locate extracted/ game files.
+# Locate extracted/ game files (unpacked romfs or Savage Wind 0.7.3+ nup.txt).
 EXTRACTED="${SAVAGEWIND_EXTRACTED:-}"
 if [[ -z "$EXTRACTED" ]]; then
     for candidate in \
@@ -255,14 +255,14 @@ if [[ -z "$EXTRACTED" ]]; then
         "$COOP_DIR/upstream/extracted" \
         "$COOP_DIR/upstream-avatar/extracted" \
         "$XDG_SW/extracted"; do
-        if [[ -d "$candidate/romfs" ]]; then
+        if [[ -d "$candidate/romfs" || -f "$candidate/nup.txt" ]]; then
             EXTRACTED="$candidate"
             break
         fi
     done
 fi
-if [[ -z "$EXTRACTED" || ! -d "$EXTRACTED/romfs" ]]; then
-    echo "Error: Could not find extracted/romfs. Set SAVAGEWIND_EXTRACTED=/path/to/extracted." >&2
+if [[ -z "$EXTRACTED" || ( ! -d "$EXTRACTED/romfs" && ! -f "$EXTRACTED/nup.txt" ) ]]; then
+    echo "Error: Could not find extracted/romfs or extracted/nup.txt. Set SAVAGEWIND_EXTRACTED=/path/to/extracted." >&2
     exit 1
 fi
 
@@ -600,7 +600,9 @@ if [[ -f "$MODS_STAMP_FILE" ]] && [[ "$(head -n 1 "$MODS_STAMP_FILE" | tr -d '\r
 fi
 if [[ "$STAMP_OK" -ne 1 || "$MODS_STAMP_OK" -ne 1 || ! -f "$OVERLAY/coop_astree.dat" || ! -f "$OVERLAY/Actor/Pack/Dm_CoopLinkE.sbactorpack" ]]; then
     echo "Setting up the co-op files from your game files (a few minutes, more with mods)..."
-    setup_args=(--game "$EXTRACTED/romfs" --out "$OVERLAY" --profile "$PROFILE" --mods-stamp "$MODS_FP")
+    GAME_SRC="$EXTRACTED"
+    [[ -d "$EXTRACTED/romfs" ]] && GAME_SRC="$EXTRACTED/romfs"
+    setup_args=(--game "$GAME_SRC" --out "$OVERLAY" --profile "$PROFILE" --mods-stamp "$MODS_FP")
     (( ${#MOD_ARGS[@]} )) && setup_args+=("${MOD_ARGS[@]}")
     (( EXCLUSIVE )) && setup_args+=(--exclusive)
     # (2026-12-09, #98) also saved beside the overlay folder (as on Windows; the problem report includes it)

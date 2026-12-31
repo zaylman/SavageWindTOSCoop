@@ -1002,6 +1002,45 @@ typedef struct {
 // (129, SHAREUPGRADES, GitHub #193) Host toggle for sharing heart containers & stamina upgrades (1 byte: 0|1).
 // Older 129 builds ignore unknown event 59 and keep upgrades shared when Shared progression is on.
 #define COOP_EV_UPGRADES_OPT 59
+// (129, TRIAL) Trial of the Sword multiplayer sync (runtime/coop/trial.inc). Older 129 builds ignore event 60.
+#define COOP_EV_TRIAL 60
+enum {
+    COOP_TRIAL_START = 1,   // host starts Beginning (1), Middle (2), or Final (3) Trials for all players
+    COOP_TRIAL_FLOOR = 2,   // synced floor transition: everyone warps to AocField/<sec> + <pos_name>
+    COOP_TRIAL_STATE = 3,   // player's live Trial state (0 alive, 1 downed, 2 spectating/eliminated)
+    COOP_TRIAL_WIPE = 4,    // host: all players died -> restart Trial at Floor 1
+    COOP_TRIAL_OPT = 5,     // host: sync Trial & friendly-fire options (flags: bit0 trial_mode, bit1 fair_stats, bit2 pvp_lethal)
+    COOP_TRIAL_FINISH = 6,  // Trial completed (Goal reached)
+    COOP_TRIAL_RESET_SCORE = 7,  // host: reset scoreboard for a new run
+};
+#define COOP_TRIAL_OPT_MODE       0x01u
+#define COOP_TRIAL_OPT_FAIR_STATS 0x02u
+#define COOP_TRIAL_OPT_PVP_LETHAL 0x04u
+#define COOP_TRIAL_OPT_ALL        0x07u
+typedef struct {
+    uint8_t what;          // COOP_TRIAL_*
+    uint8_t course;        // 0..3 (1 Beginning, 2 Middle, 3 Final)
+    uint8_t floor;         // 0..60
+    uint8_t state;         // STATE: 0 alive, 1 downed, 2 spectate; OPT: COOP_TRIAL_OPT_* mask; START/FLOOR: flags
+    uint32_t run_id;       // increments per Trial start/wipe
+    char sec[8];           // "A-1".."J-8" or ""
+    char pos_name[24];     // AocField StartPos name (letters/digits/_ only) or ""
+} CoopTrialEv;
+bool coop_trial_ev_ok(const CoopTrialEv *e);
+// (129, SCORE) Live LAN scoreboard stats per player (runtime/coop/trial.inc). Older 129 builds ignore event 61.
+#define COOP_EV_SCORE 61
+typedef struct {
+    uint8_t pid;           // player id (< COOP_MAX_PLAYERS)
+    uint8_t flags;         // reserved (0)
+    uint16_t pad;          // 0
+    uint32_t run_id;       // Trial run id (or 0 for general session)
+    uint32_t kills;
+    uint32_t deaths;
+    uint32_t revives;
+    uint32_t damage;
+    uint32_t pvp_hits;
+} CoopScoreEv;
+bool coop_score_ev_ok(const CoopScoreEv *e);
 // (118, HOSTSAVE) "Host saves for everyone" (the host's option, CoopNamePacket.share_opts bit 7): the host's game made a
 // manual save / an autosave (the guests make the same kind of save and remember `id` for the slot it went to), or is
 // loading the save it knows as `id` (the guests load their save with that id; 0: none known, their newest).

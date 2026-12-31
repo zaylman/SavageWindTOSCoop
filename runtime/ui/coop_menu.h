@@ -14,7 +14,7 @@ extern "C" {
 // (2026-12-02, MENUSPLIT) the long Co-op options page became four: OPTS = "Game rules" (host), PLAYER = "Your player",
 // MARKS = "Partner markers" (names, arrow, outline), VOICE = "Voice chat".
 enum { COOP_PAGE_SETUP, COOP_PAGE_LOBBY, COOP_PAGE_ONLINE, COOP_PAGE_SPLIT, COOP_PAGE_OPTS, COOP_PAGE_DISH, COOP_PAGE_PLAYER,
-       COOP_PAGE_MARKS, COOP_PAGE_VOICE };
+       COOP_PAGE_MARKS, COOP_PAGE_VOICE, COOP_PAGE_TRIAL };
 enum { COOP_ROW_TOGGLE = 0, COOP_ROW_CHOICE = 1, COOP_ROW_BUTTON = 2 };  // (game_options.mm KIND_*)
 
 typedef struct {
