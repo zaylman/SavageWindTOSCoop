@@ -36,6 +36,29 @@ static int farhost_case(const char *what, int busy, bool host_hurt, int foes) {
            good == foes ? "PASS" : "FAIL", what, good, foes, two, missing);
     return good != foes;
 }
+// A room with more enemies than one packet holds: over a few sends the guest hears of every one, none twice in one send,
+// and the nearest (the first COOP_ENEMY_MAX) in each.
+static int overflow_case(int guests, int foes) {
+    uint64_t now = plat_now_ns();
+    farhost_case("(set up)", foes, false, 0);
+    if (guests < 2) memset(&conn[2], 0, sizeof conn[2]);
+    int seen[COOP_ENEMY_LOCAL_MAX] = {0}, sends = 4, twice = 0, late = 0;
+    for (int s = 0; s < sends; s++) {
+        CoopEnemyPacket q[1 + COOP_ENEMY_MORE] = {0};
+        int now_seen[COOP_ENEMY_LOCAL_MAX] = {0};
+        build_enemies_for(1, &q[0], now);
+        int n = 1 + enemies_more(1, &q[0], &q[1]);
+        for (int k = 0; k < n; k++)
+            for (int i = 0; i < q[k].count; i++) now_seen[q[k].e[i].hash - 5000u]++;
+        for (int i = 0; i < foes; i++) seen[i] += now_seen[i], twice += now_seen[i] > 1;
+        for (int i = 0; i < COOP_ENEMY_MAX && i < foes; i++) late += !now_seen[i];
+    }
+    int missing = 0;
+    for (int i = 0; i < foes; i++) missing += !seen[i];
+    printf("%s: %d enemies, %d guest(s): %d never sent, %d twice in one send, %d near ones late\n",
+           missing || twice || late ? "FAIL" : "PASS", foes, guests, missing, twice, late);
+    return missing || twice || late;
+}
 static int farhost_main(void) {
     host_mode = true, my_id = 0;
     int f = farhost_case("host alone", 0, false, 3);
@@ -46,6 +69,8 @@ static int farhost_main(void) {
     f += farhost_case("host hit them earlier and left", 0, true, 3);
     f += farhost_case("host hit them earlier, now near 40", 40, true, 3);
     f += farhost_case("a big camp, host near 40", 40, false, 12);
+    for (int g = 1; g < 3; g++)
+        f += overflow_case(g, 10) + overflow_case(g, 24) + overflow_case(g, COOP_ENEMY_LOCAL_MAX);
     puts(f ? "FAILED" : "PASS all far-host tests");
     return f != 0;
 }

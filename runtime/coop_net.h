@@ -475,10 +475,13 @@ uint32_t coop_net_world_players(double max_age_s);
 // total. Totals only grow, so the newest one received is all that matters: packet loss and reordering are harmless.
 // The host also sends where each enemy is (the host runs the real enemy; the guest's copy follows it with its AI off).
 #define COOP_ENEMY_MAX 16
-// (n6, host only, not on the wire) The host's own list may hold more entries than one packet: each guest's packet
+// (n6, not on the wire) Our own list may hold more entries than one packet: each guest's packet
 // (build_enemies_for) picks from it, the enemies that guest has loaded first, so with 3+ players an enemy another guest
 // runs is never left out of a guest's packet (left out = "the host does not have it" = that guest ran it too).
-#define COOP_ENEMY_LOCAL_MAX 48
+// What does not fit goes in up to COOP_ENEMY_MORE further enemy packets per send, in turns: a Trial room with Extra
+// enemies has 24 and more, and the ones never sent did not exist for the guest.
+#define COOP_ENEMY_LOCAL_MAX 64
+#define COOP_ENEMY_MORE 2
 #define COOP_ENEMY_POS 1u  // flags: pos/rot are valid: the sender runs this enemy's AI (the other side follows it)
 #define COOP_ENEMY_LOADED 2u      // (protocol 9) the sender has this enemy loaded now
 #define COOP_ENEMY_GUEST_RUNS 4u  // (protocol 9, from the host) the guest runs this enemy: its player is nearer
@@ -489,7 +492,7 @@ typedef struct {
     char as[32];        // the AS it plays in slot 0 (with COOP_ENEMY_POS; NUL-terminated, "" = unknown)
 } CoopEnemyDamage;
 void coop_net_set_enemies(const CoopEnemyDamage *e, int n);  // this side's totals (sent with every state packet;
-                                                             // n <= COOP_ENEMY_MAX, the host up to COOP_ENEMY_LOCAL_MAX)
+                                                             // n <= COOP_ENEMY_LOCAL_MAX, the most important first)
 uint32_t coop_net_remote_damage(uint32_t hash);               // the peer's total for that enemy (0: none known)
 int coop_net_damage_forget(void);                         // (#80) we loaded a save: the others' damage so far no longer counts
 // The peer's newest position for that enemy and its age; false when the peer never sent one.

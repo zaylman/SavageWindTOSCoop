@@ -1496,7 +1496,6 @@ void coop_net_set_enemies(const CoopEnemyDamage *e, int n) {
     if (n < 0) n = 0;
     if (n > COOP_ENEMY_LOCAL_MAX) n = COOP_ENEMY_LOCAL_MAX;
     pthread_mutex_lock(&lock);
-    if (!host_mode && n > COOP_ENEMY_MAX) n = COOP_ENEMY_MAX;  // (a guest's list is its packet)
     if (n > 0) memcpy(local_enemies, e, sizeof *e * (size_t)n);
     local_enemy_count = n;
     pthread_mutex_unlock(&lock);
@@ -2664,12 +2663,20 @@ static int relay_owner(uint32_t hash, uint64_t now) {
     return want;
 }
 static int spawn_origin(uint32_t id);
-static bool in_packet(const CoopEnemyPacket *q, uint32_t hash) {
+// (lock held) All entries for the receiver being built, the most important first: the first COOP_ENEMY_MAX are its
+// enemy packet, enemies_more sends the rest.
+#define ENEMY_OUT_MAX (COOP_ENEMY_MAX * 5)
+typedef struct {
+    int count;
+    CoopEnemyDamage e[ENEMY_OUT_MAX];
+} EnemyOut;
+static EnemyOut enemy_out;
+static bool in_packet(const EnemyOut *q, uint32_t hash) {
     for (int i = 0; i < q->count; i++)
         if (q->e[i].hash == hash) return true;
     return false;
 }
-// (n6, ENEMYPICK) Two players: our list's first COOP_ENEMY_MAX entries, as before. With more world guests, the entries
+// (n6, ENEMYPICK) Two players: our list in its own order, as before. With more world guests, the entries
 // guest g has loaded (or runs) come first, then the rest: seen in a 3-player test (host with ~25 enemies loaded), an
 // Octorok player 1 ran fell out of the host's 16 entries; player 2 then heard nothing of it, took it as "the host does
 // not have it" and ran it too (two runners). SAVAGEWIND_COOP_ENEMYPICK=0: the old order.
@@ -2699,9 +2706,8 @@ static bool shared_by_guests(int g, uint32_t hash, uint64_t now) {  // (lock hel
     return false;
 }
 // our own list (pass 0: what g has loaded or runs; pass 1: the rest, or everything without `pick`)
-static void pack_local(int g, CoopEnemyPacket *q, uint64_t now, bool pick, int pass) {
-    int n_local = pick ? local_enemy_count : (local_enemy_count < COOP_ENEMY_MAX ? local_enemy_count : COOP_ENEMY_MAX);
-    for (int i = 0; i < n_local && q->count < COOP_ENEMY_MAX; i++) {
+static void pack_local(int g, EnemyOut *q, uint64_t now, bool pick, int pass) {
+    for (int i = 0; i < local_enemy_count && q->count < ENEMY_OUT_MAX; i++) {
         CoopEnemyDamage o = local_enemies[i];
         if (pick) {
             int ow = (int)((o.flags & COOP_ENEMY_OWNER_MASK) >> COOP_ENEMY_OWNER_SHIFT);
@@ -2741,11 +2747,11 @@ static void pack_local(int g, CoopEnemyPacket *q, uint64_t now, bool pick, int p
 }
 // Enemies only other guests report: those g has loaded first (pass 0: whom to follow), then run-time enemies of another
 // guest (pass 1: g makes a copy), then damage totals (pass 2).
-static void pack_relayed(int g, CoopEnemyPacket *q, uint64_t now, int pass) {
-    for (int L = 1; L < COOP_MAX_PLAYERS && q->count < COOP_ENEMY_MAX; L++) {
+static void pack_relayed(int g, EnemyOut *q, uint64_t now, int pass) {
+    for (int L = 1; L < COOP_MAX_PLAYERS && q->count < ENEMY_OUT_MAX; L++) {
         if (L == g || !link_on(L)) continue;
         const WorldLink *w = &wl[L];
-        for (int i = 0; i < w->n && q->count < COOP_ENEMY_MAX; i++) {
+        for (int i = 0; i < w->n && q->count < ENEMY_OUT_MAX; i++) {
             const CoopEnemyDamage *s = &w->en[i];
             if (!w->heard[i] || now - w->heard[i] > RELAY_FRESH_NS || in_packet(q, s->hash)) continue;
             bool spawned = (s->flags & COOP_ENEMY_SPAWNED) != 0;
@@ -2769,14 +2775,39 @@ static void pack_relayed(int g, CoopEnemyPacket *q, uint64_t now, int pass) {
         }
     }
 }
-// (lock held) host: the enemy entries for guest g (q->count, q->e)
+// (lock held) The first of enemy_out into q.
+static void enemies_first(CoopEnemyPacket *q) {
+    q->count = (uint8_t)(enemy_out.count < COOP_ENEMY_MAX ? enemy_out.count : COOP_ENEMY_MAX);
+    memcpy(q->e, enemy_out.e, sizeof *q->e * q->count);
+}
+// (lock held) The rest of enemy_out for link L as further packets like q (at most COOP_ENEMY_MORE per send, in turns:
+// entries stay valid for 1 s); their count.
+static int enemies_more(int L, const CoopEnemyPacket *q, CoopEnemyPacket *more) {
+    static int turn[COOP_MAX_PLAYERS];
+    int rest = enemy_out.count - COOP_ENEMY_MAX;
+    if (rest <= 0 || send_light) return 0;
+    int pages = (rest + COOP_ENEMY_MAX - 1) / COOP_ENEMY_MAX, n = pages < COOP_ENEMY_MORE ? pages : COOP_ENEMY_MORE;
+    for (int i = 0; i < n; i++) {
+        int from = (turn[L] + i) % pages * COOP_ENEMY_MAX, left = rest - from;
+        more[i] = *q;
+        memset(more[i].names, 0, sizeof more[i].names);
+        memset(more[i].e, 0, sizeof more[i].e);
+        more[i].count = (uint8_t)(left < COOP_ENEMY_MAX ? left : COOP_ENEMY_MAX);
+        memcpy(more[i].e, enemy_out.e + COOP_ENEMY_MAX + from, sizeof *more[i].e * more[i].count);
+    }
+    turn[L] = (turn[L] + n) % pages;
+    return n;
+}
+// (lock held) host: the enemy entries for guest g (q->count, q->e; the rest stays in enemy_out)
 static void build_enemies_for(int g, CoopEnemyPacket *q, uint64_t now) {
-    q->count = 0;
+    EnemyOut *o = &enemy_out;
+    o->count = 0;
     bool pick = enemypick_on() && other_world_guest(g);
-    if (pick) pack_local(g, q, now, pick, 0);
-    if (pick && farshare_on()) pack_relayed(g, q, now, 0);
-    pack_local(g, q, now, pick, 1);
-    for (int pass = 0; pass < 3; pass++) pack_relayed(g, q, now, pass);  // (what is in already is skipped)
+    if (pick) pack_local(g, o, now, pick, 0);
+    if (pick && farshare_on()) pack_relayed(g, o, now, 0);
+    pack_local(g, o, now, pick, 1);
+    for (int pass = 0; pass < 3; pass++) pack_relayed(g, o, now, pass);  // (what is in already is skipped)
+    enemies_first(q);
     // run-time enemies' names: every other packet, names of other guests' ones (from the ring) when there are any
     static int name_turn[COOP_MAX_PLAYERS];
     if (q->seq & 1) {
@@ -4165,12 +4196,18 @@ static void send_local(uint32_t *seq) {
     ep.magic = COOP_ENEMY_MAGIC; ep.version = COOP_VERSION; ep.seq = *seq;
     ep.generation = enemy_generation;
     ep.session = local_session; ep.echo = peer_session;
-    ep.count = (uint8_t)(local_enemy_count < COOP_ENEMY_MAX ? local_enemy_count : COOP_ENEMY_MAX);
     ep.hour = local_hour;
-    memcpy(ep.e, local_enemies, sizeof ep.e);
     memcpy(ep.names, local_names, sizeof ep.names);
     if (host_mode && partner_pid > 0) build_enemies_for(partner_pid, &ep, now_ns);  // (58: the others' damage added...)
-    else for (int i = 0; i < ep.count; i++) ep.e[i].flags &= ~((COOP_ENEMY_OWNER_MASK & ~COOP_ENEMY_BUSY) | COOP_ENEMY_COPY);
+    else {
+        enemy_out.count = local_enemy_count;
+        memcpy(enemy_out.e, local_enemies, sizeof *local_enemies * (size_t)local_enemy_count);
+        for (int i = 0; i < enemy_out.count; i++)
+            enemy_out.e[i].flags &= ~((COOP_ENEMY_OWNER_MASK & ~COOP_ENEMY_BUSY) | COOP_ENEMY_COPY);
+        enemies_first(&ep);
+    }
+    CoopEnemyPacket em[COOP_ENEMY_MORE];
+    int em_n = enemies_more(host_mode && partner_pid > 0 ? partner_pid : 0, &ep, em);
     CoopEventPacket vp = {0};
     bool send_events = false;
     if (self_link >= 0) {
@@ -4226,7 +4263,7 @@ static void send_local(uint32_t *seq) {
     }
     // (56) host: the other guests (not the partner) get our state, tree, pose and the hour (an empty enemy packet);
     // (58) with MULTIWORLD each also gets its own enemy packet and its events
-    static struct { struct sockaddr_in to; uint64_t echo; uint8_t pid; bool world, events, fauna; CoopEnemyPacket e; CoopEventPacket v; CoopObjPacket o[2]; CoopFaunaPacket f; } extra[COOP_MAX_PLAYERS];
+    static struct { struct sockaddr_in to; uint64_t echo; uint8_t pid; bool world, events, fauna; int more_n; CoopEnemyPacket e, more[COOP_ENEMY_MORE]; CoopEventPacket v; CoopObjPacket o[2]; CoopFaunaPacket f; } extra[COOP_MAX_PLAYERS];
     int extras = 0;
     uint8_t players = 0;
     if (host_mode) {
@@ -4240,6 +4277,7 @@ static void send_local(uint32_t *seq) {
             x->e.session = local_session; x->e.echo = x->echo; x->e.hour = ep.hour;
             x->e.generation = ep.generation;
             x->events = x->fauna = false;
+            x->more_n = 0;
             if (!x->world) continue;
             if (local_fauna_pending[g] && coop_fauna_ok(&local_fauna[g])) {  // (80) its own small-animal set
                 memset(&x->f, 0, sizeof x->f);
@@ -4250,6 +4288,7 @@ static void send_local(uint32_t *seq) {
             }
             memcpy(x->e.names, local_names, sizeof x->e.names);
             build_enemies_for(g, &x->e, now_ns);
+            x->more_n = enemies_more(g, &x->e, x->more);
             WorldLink *w = &wl[g];
             memset(&x->v, 0, sizeof x->v);
             x->v.magic = COOP_EVENT_MAGIC; x->v.version = COOP_VERSION; x->v.ack = w->in_last;
@@ -4276,6 +4315,7 @@ static void send_local(uint32_t *seq) {
         if (coop_sendto(sock, &q, (int)sizeof q, &extra[i].to) == (int)sizeof q) state_sent = true;
         if (send_light) goto extra_light;
         if (extra[i].e.count || ep.hour >= 0) coop_sendto(sock, &extra[i].e, (int)sizeof extra[i].e, &extra[i].to);
+        for (int k = 0; k < extra[i].more_n; k++) coop_sendto(sock, &extra[i].more[k], (int)sizeof extra[i].more[k], &extra[i].to);
         if (extra[i].events) coop_sendto(sock, &extra[i].v, (int)sizeof extra[i].v, &extra[i].to);
         if (extra[i].fauna) coop_sendto(sock, &extra[i].f, (int)sizeof extra[i].f, &extra[i].to);
         for (int k = 0; k < 2 && extra[i].world; k++)
@@ -4311,6 +4351,8 @@ static void send_local(uint32_t *seq) {
         sent_weather = p.weather, sent_moon_day = p.moon_day;
     }
     if (send && world && (ep.count || ep.hour >= 0) && !send_light) coop_sendto(sock, &ep, (int)sizeof ep, &to);
+    for (int k = 0; k < em_n; k++)
+        if (send && world) coop_sendto(sock, &em[k], (int)sizeof em[k], &to);
     if (send && world && send_events && !send_light) coop_sendto(sock, &vp, (int)sizeof vp, &to);
     for (int k = 0; k < 2; k++)
         if (send && world && op[k].count && !send_light) coop_sendto(sock, &op[k], (int)sizeof op[k], &to);
